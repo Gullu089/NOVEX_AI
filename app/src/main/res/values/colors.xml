@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="novex_black">#FF030201</color>
+    <color name="novex_amber">#FFFF9500</color>
+    <color name="novex_amber_dim">#FF5C3400</color>
+    <color name="novex_crimson">#FFFF1E1E</color>
+</resources>

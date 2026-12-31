@@ -1,0 +1,6 @@
+{
+  "name": "NOVEX",
+  "description": "Futuristic JARVIS-inspired personal AI voice assistant with OpenRouter, ElevenLabs, bilingual English/Nepali support, Android app control, live GPS weather telemetry, persistent memory, and Code Black emergency HUD.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

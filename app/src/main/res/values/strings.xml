@@ -1,0 +1,12 @@
+<resources>
+    <string name="app_name">NOVEX</string>
+    <string name="novex_channel_name">NOVEX Voice Assistant</string>
+    <string name="novex_channel_description">Persistent background listening service indicator for NOVEX.</string>
+    <string name="novex_notif_title">NOVEX ACTIVE</string>
+    <string name="novex_notif_listening">Listening for commands (English / Nepali)…</string>
+    <string name="novex_notif_speaking">Speaking response…</string>
+    <string name="novex_notif_processing">Processing neural request…</string>
+    <string name="novex_notif_paused">Audio paused — tap to resume</string>
+    <string name="novex_notif_code_black">CODE BLACK — Emergency HUD active</string>
+    <string name="novex_action_stop">POWER OFF</string>
+</resources>
