@@ -90,47 +90,43 @@ class SystemTelemetry(private val context: Context) {
                         .roundToInt()
                         .coerceIn(0, 100)
                 } else {
-                    12
+                    -1
                 }
                 prevTotal = total
                 prevIdle = idle + iowait
-                pct to "proc"
+                pct to if (pct >= 0) "proc" else "calibrating"
             }
         }.getOrNull()
 
         if (procReading != null) return procReading
 
-        // Fallback when SELinux blocks /proc/stat on Android 8+: report app JVM memory-activity proxy
-        val rt = Runtime.getRuntime()
-        val used = (rt.totalMemory() - rt.freeMemory()).toDouble()
-        val max = rt.maxMemory().coerceAtLeast(1L).toDouble()
-        val pct = ((used / max) * 100.0).roundToInt().coerceIn(4, 96)
-        return pct to "proc-restricted"
+        // /proc/stat is restricted on modern Android SELinux: report unavailable honestly.
+        return -1 to "unavailable"
     }
 
     private fun readRam(): Triple<Long, Long, Int> {
         val am = context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
-            ?: return Triple(0L, 0L, 0)
+            ?: return Triple(0L, 0L, -1)
         val info = ActivityManager.MemoryInfo()
         am.getMemoryInfo(info)
         val totalMb = info.totalMem / (1024L * 1024L)
         val availMb = info.availMem / (1024L * 1024L)
         val usedMb = (totalMb - availMb).coerceAtLeast(0L)
-        val pct = if (totalMb > 0L) ((usedMb.toDouble() / totalMb.toDouble()) * 100.0).roundToInt() else 0
-        return Triple(usedMb, totalMb, pct.coerceIn(0, 100))
+        val pct = if (totalMb > 0L) ((usedMb.toDouble() / totalMb.toDouble()) * 100.0).roundToInt().coerceIn(0, 100) else -1
+        return Triple(usedMb, totalMb, pct)
     }
 
     private fun readBattery(): Triple<Int, Boolean, Float> {
         val intent = context.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
-            ?: return Triple(0, false, 0f)
+            ?: return Triple(-1, false, -1f)
         val level = intent.getIntExtra(BatteryManager.EXTRA_LEVEL, -1)
         val scale = intent.getIntExtra(BatteryManager.EXTRA_SCALE, 100).coerceAtLeast(1)
-        val pct = if (level >= 0) ((level * 100f) / scale).roundToInt().coerceIn(0, 100) else 0
+        val pct = if (level >= 0) ((level * 100f) / scale).roundToInt().coerceIn(0, 100) else -1
         val status = intent.getIntExtra(BatteryManager.EXTRA_STATUS, -1)
         val charging = status == BatteryManager.BATTERY_STATUS_CHARGING ||
             status == BatteryManager.BATTERY_STATUS_FULL
-        val tempTenths = intent.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, 0)
-        return Triple(pct, charging, tempTenths / 10f)
+        val tempTenths = intent.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, -1)
+        return Triple(pct, charging, if (tempTenths >= 0) tempTenths / 10f else -1f)
     }
 
     private fun readStorage(): Pair<Float, Float> {

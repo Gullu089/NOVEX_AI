@@ -96,6 +96,19 @@ class SecurePreferences(context: Context) {
             prefs.edit().putString(KEY_OPENROUTER_MODEL, trimmed).apply()
         }
 
+    // Dual Voice Profiles: "atlas" (deep male cinematic) or "nova" (natural female AI)
+    var voiceProfile: String
+        get() = prefs.getString(KEY_VOICE_PROFILE, "atlas")?.takeIf { it == "nova" } ?: "atlas"
+        set(value) {
+            prefs.edit().putString(KEY_VOICE_PROFILE, if (value == "nova") "nova" else "atlas").apply()
+        }
+
+    var voicePitchOffset: Float
+        get() = prefs.getFloat(KEY_VOICE_PITCH_OFFSET, 0f).coerceIn(-0.25f, 0.25f)
+        set(value) {
+            prefs.edit().putFloat(KEY_VOICE_PITCH_OFFSET, value.coerceIn(-0.25f, 0.25f)).apply()
+        }
+
     // DOOM-Inspired Cinematic Local Voice Settings (no paid API required)
     var voiceDeepness: Int
         get() = prefs.getInt(KEY_VOICE_DEEPNESS, 75).coerceIn(0, 100)
@@ -217,6 +230,8 @@ class SecurePreferences(context: Context) {
         private const val KEY_OPENROUTER_API_KEY = "enc_openrouter_api_key"
         private const val KEY_OPENROUTER_ENDPOINT = "openrouter_endpoint"
         private const val KEY_OPENROUTER_MODEL = "openrouter_model"
+        private const val KEY_VOICE_PROFILE = "voice_profile"
+        private const val KEY_VOICE_PITCH_OFFSET = "voice_pitch_offset"
         private const val KEY_VOICE_DEEPNESS = "voice_deepness"
         private const val KEY_VOICE_BASS = "voice_bass"
         private const val KEY_SPEECH_SPEED = "speech_speed"

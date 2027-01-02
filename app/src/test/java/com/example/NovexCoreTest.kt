@@ -121,4 +121,34 @@ class NovexCoreTest {
         assertNull(DoomAudioProcessor.processWavBytes(ByteArray(10), DoomAudioProcessor.Config(enabled = true)))
         assertNull(DoomAudioProcessor.processWavBytes("NOT_A_WAV_FILE_HEADER_LONG_ENOUGH_0000000000000".toByteArray(), DoomAudioProcessor.Config(enabled = true)))
     }
+
+    @Test
+    fun doomAudioProcessor_extractEnvelopeReturnsNormalizedAmplitudes() {
+        val sampleRate = 16000
+        val frames = 3200 // 200ms
+        val dataSize = frames * 2
+        val wav = ByteBuffer.allocate(44 + dataSize).order(ByteOrder.LITTLE_ENDIAN)
+        wav.put("RIFF".toByteArray(Charsets.US_ASCII))
+        wav.putInt(36 + dataSize)
+        wav.put("WAVE".toByteArray(Charsets.US_ASCII))
+        wav.put("fmt ".toByteArray(Charsets.US_ASCII))
+        wav.putInt(16)
+        wav.putShort(1)
+        wav.putShort(1)
+        wav.putInt(sampleRate)
+        wav.putInt(sampleRate * 2)
+        wav.putShort(2)
+        wav.putShort(16)
+        wav.put("data".toByteArray(Charsets.US_ASCII))
+        wav.putInt(dataSize)
+        for (i in 0 until frames) {
+            val s = if (i < frames / 2) 0.toShort() else (sin(2.0 * PI * 220.0 * i / sampleRate) * 20000.0).toInt().toShort()
+            wav.putShort(s)
+        }
+        val env = DoomAudioProcessor.extractEnvelope(wav.array(), windowMs = 50)
+        assertTrue(env.size >= 4)
+        assertEquals(0f, env.first(), 0.01f)
+        assertTrue(env.last() > 0.2f && env.last() <= 1.0f)
+        assertEquals(0, DoomAudioProcessor.extractEnvelope(ByteArray(8)).size)
+    }
 }

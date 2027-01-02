@@ -52,7 +52,10 @@ data class NovexRuntimeState(
     val weather: WeatherLocationSnapshot = WeatherLocationSnapshot(available = false),
     val memories: List<MemoryEntity> = emptyList(),
     val messages: List<ConversationMessageEntity> = emptyList(),
-    val selectedVoiceSummary: String = "Detecting local voices…"
+    val selectedVoiceSummary: String = "Detecting local voices…",
+    val atlasVoiceSummary: String = "Detecting device voices…",
+    val novaVoiceSummary: String = "Detecting device voices…",
+    val activeVoiceProfile: String = "atlas"
 )
 
 /**
@@ -76,7 +79,8 @@ class NovexController(
         NovexRuntimeState(
             codeBlackActive = prefs.codeBlackActive,
             voiceState = if (prefs.codeBlackActive) NovexVoiceState.CODE_BLACK else NovexVoiceState.OFFLINE,
-            statusDetail = if (prefs.codeBlackActive) "CODE BLACK ACTIVE" else "System Standby"
+            statusDetail = if (prefs.codeBlackActive) "CODE BLACK ACTIVE" else "System Standby — Disconnected",
+            activeVoiceProfile = prefs.voiceProfile
         )
     )
     val stateFlow: StateFlow<NovexRuntimeState> = _stateFlow.asStateFlow()
@@ -123,6 +127,9 @@ class NovexController(
         },
         onVoiceProfileUpdated = { summary ->
             _stateFlow.update { it.copy(selectedVoiceSummary = summary) }
+        },
+        onVoiceProfilesUpdated = { atlasSum, novaSum ->
+            _stateFlow.update { it.copy(atlasVoiceSummary = atlasSum, novaVoiceSummary = novaSum) }
         }
     )
 
@@ -470,14 +477,28 @@ class NovexController(
         }
     }
 
-    fun testVoice(languageCode: String) {
-        val lang = if (languageCode == "ne") NovexLanguage.NEPALI else NovexLanguage.ENGLISH
-        val sample = if (lang == NovexLanguage.NEPALI) {
-            "नमस्ते। म नोभेक्स हुँ। मेरो आवाज प्रणाली सक्रिय र तयार छ।"
-        } else {
-            "Systems online. NOVEX voice core is active and awaiting your command."
+    fun setVoiceProfile(profileKey: String) {
+        val clean = if (profileKey == "nova") "nova" else "atlas"
+        prefs.voiceProfile = clean
+        _stateFlow.update {
+            it.copy(
+                activeVoiceProfile = clean,
+                selectedVoiceSummary = if (clean == "nova") it.novaVoiceSummary else it.atlasVoiceSummary
+            )
         }
-        voiceEngine.speak(sample, lang, resumeAfter = _stateFlow.value.poweredOn && prefs.autoStartListeningOnPowerOn)
+    }
+
+    fun previewVoice(profileKey: String, languageCode: String) {
+        val lang = if (languageCode == "ne") NovexLanguage.NEPALI else NovexLanguage.ENGLISH
+        voiceEngine.previewVoice(
+            profileKey = if (profileKey == "nova") "nova" else "atlas",
+            language = lang,
+            resumeAfter = _stateFlow.value.poweredOn && prefs.autoStartListeningOnPowerOn
+        )
+    }
+
+    fun testVoice(languageCode: String) {
+        previewVoice(prefs.voiceProfile, languageCode)
     }
 
     fun openCurrentLocationOnMaps() {

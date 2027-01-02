@@ -41,15 +41,17 @@
       </div>
 
       <div class="top-status-chips">
-        <span class="status-chip chip-batt" id="topBattChip">BATT --%</span>
-        <span class="status-chip chip-net" id="netChip">OFF</span>
+        <span class="status-chip chip-mic" id="micChip">MIC READY</span>
+        <span class="status-chip chip-batt" id="topBattChip" hidden></span>
+        <span class="status-chip chip-net" id="netChip">OFFLINE</span>
+        <button class="top-gear-btn" id="btnTopSettings" type="button" aria-label="Open settings">⚙</button>
       </div>
     </header>
 
-    <!-- TOP QUICK ACTIONS BAR -->
-    <nav class="top-actions-bar" aria-label="NOVEX Controls">
+    <!-- 4 INTERACTIVE NAVIGATION SECTIONS -->
+    <nav class="top-actions-bar" aria-label="NOVEX Navigation">
       <button class="action-pill" id="btnBrain" type="button">AI BRAIN</button>
-      <button class="action-pill" id="btnVoice" type="button">VOICE</button>
+      <button class="action-pill" id="btnVoice" type="button">VOICE LAB</button>
       <button class="action-pill" id="btnSysInfo" type="button">SYSTEM</button>
       <button class="action-pill" id="btnSettings" type="button">CONFIG</button>
     </nav>
@@ -73,8 +75,8 @@
           <span class="spark-num" id="ramVal">--%</span>
         </div>
         <div class="panel-meta-row">
-          <span id="coreModeLabel">CORE: IDLE</span>
-          <span id="ramUsedLabel">0 MB</span>
+          <span id="coreModeLabel">VOICE: ATLAS</span>
+          <span id="ramUsedLabel">UNAVAIL</span>
         </div>
       </div>
 
@@ -112,11 +114,14 @@
 
     <!-- COLLAPSIBLE COMM LOG + MINI MAP + APP AUTOMATION -->
     <section class="transcript-drawer" id="transcriptDrawer">
-      <button class="drawer-handle" id="btnToggleTranscript" type="button" aria-expanded="false">
-        <span class="drawer-title">COMM LOG</span>
-        <span class="drawer-preview" id="latestMsgPreview">Tap microphone to activate NOVEX.</span>
-        <span class="drawer-chevron" id="drawerChevron">▲</span>
-      </button>
+      <div class="drawer-handle-row">
+        <button class="drawer-handle" id="btnToggleTranscript" type="button" aria-expanded="false">
+          <span class="drawer-title">COMM LOG</span>
+          <span class="drawer-preview" id="latestMsgPreview">Tap microphone to activate NOVEX.</span>
+          <span class="drawer-chevron" id="drawerChevron">▲</span>
+        </button>
+        <button class="mini-clear-btn" id="btnClearChatInline" type="button" aria-label="Clear conversation" title="Clear conversation">✕</button>
+      </div>
       <div class="transcript-body" id="transcriptBody">
         <div class="messages-list" id="messagesList"></div>
         <div class="mini-map-inline">
@@ -189,10 +194,9 @@
 
       <div class="modal-tabs" role="tablist">
         <button class="tab-btn active" type="button" data-tab="brain" role="tab">AI BRAIN</button>
-        <button class="tab-btn" type="button" data-tab="voice" role="tab">VOICE</button>
-        <button class="tab-btn" type="button" data-tab="memory" role="tab">MEMORY</button>
+        <button class="tab-btn" type="button" data-tab="voice" role="tab">VOICE LAB</button>
         <button class="tab-btn" type="button" data-tab="system" role="tab">SYSTEM</button>
-        <button class="tab-btn" type="button" data-tab="security" role="tab">SECURITY</button>
+        <button class="tab-btn" type="button" data-tab="config" role="tab">CONFIG</button>
       </div>
 
       <div class="modal-content">
@@ -232,31 +236,54 @@
           <button class="hud-primary-btn" id="btnSaveBrain" type="button">SAVE AI BRAIN CONFIG</button>
         </div>
 
-        <!-- TAB: VOICE (DOOM Cinematic SpeechSynthesis + Web Audio DSP) -->
+        <!-- TAB: VOICE LAB (ATLAS & NOVA Dual Profiles — Free Local TTS) -->
         <div class="tab-pane" id="pane-voice">
+          <div class="profile-grid">
+            <button class="profile-card active" id="cardProfileAtlas" type="button" data-profile="atlas">
+              <div class="profile-head">
+                <span class="profile-name">ATLAS</span>
+                <span class="profile-badge">ACTIVE</span>
+              </div>
+              <div class="profile-sub">Deep Male Cinematic</div>
+              <div class="profile-desc">Deep pitch · calm delivery · commanding tone</div>
+              <div class="profile-note" id="atlasVoiceNote">Detecting browser voices…</div>
+            </button>
+            <button class="profile-card" id="cardProfileNova" type="button" data-profile="nova">
+              <div class="profile-head">
+                <span class="profile-name">NOVA</span>
+                <span class="profile-badge">ACTIVE</span>
+              </div>
+              <div class="profile-sub nova">Natural Female AI</div>
+              <div class="profile-desc">Smooth pitch · clear diction · conversational</div>
+              <div class="profile-note" id="novaVoiceNote">Detecting browser voices…</div>
+            </button>
+          </div>
           <div class="info-box info-box-holo">
-            <strong>DOOM CINEMATIC VOICE ENGINE</strong>
             <p id="voiceSelectedStatus">Detecting available system voices…</p>
-            <p class="micro-label" id="voiceDspStatus">No paid API required · English &amp; नेपाली supported</p>
-          </div>
-          <div class="slider-row">
-            <label for="rangeDeepness">DEEPNESS (PITCH) <span id="valDeepness">75%</span></label>
-            <input type="range" id="rangeDeepness" min="0" max="100" step="1" value="75" />
-          </div>
-          <div class="slider-row">
-            <label for="rangeBass">BASS (LOW-SHELF EQ) <span id="valBass">70%</span></label>
-            <input type="range" id="rangeBass" min="0" max="100" step="1" value="70" />
+            <p class="micro-label" id="voiceDspStatus">Free local SpeechSynthesis · Gender detection is heuristic, not guaranteed.</p>
           </div>
           <div class="slider-row">
             <label for="rangeSpeed">SPEECH SPEED <span id="valSpeed">0.92x</span></label>
             <input type="range" id="rangeSpeed" min="0.65" max="1.35" step="0.01" value="0.92" />
           </div>
           <div class="slider-row">
+            <label for="rangePitchOffset">PITCH OFFSET <span id="valPitchOffset">+0.00</span></label>
+            <input type="range" id="rangePitchOffset" min="-0.25" max="0.25" step="0.01" value="0" />
+          </div>
+          <div class="slider-row atlas-only">
+            <label for="rangeDeepness">ATLAS DEEPNESS <span id="valDeepness">75%</span></label>
+            <input type="range" id="rangeDeepness" min="0" max="100" step="1" value="75" />
+          </div>
+          <div class="slider-row atlas-only">
+            <label for="rangeBass">ATLAS BASS (LOW-SHELF EQ) <span id="valBass">70%</span></label>
+            <input type="range" id="rangeBass" min="0" max="100" step="1" value="70" />
+          </div>
+          <div class="slider-row">
             <label for="rangeVolume">VOLUME <span id="valVolume">92%</span></label>
             <input type="range" id="rangeVolume" min="0" max="100" step="1" value="92" />
           </div>
           <div class="toggle-row">
-            <span>CINEMATIC DSP (EQ / SAT / COMP / REVERB)</span>
+            <span id="labelDspToggle">CINEMATIC DSP (EQ / SAT / COMP / REVERB)</span>
             <input type="checkbox" id="toggleCinematicFx" checked />
           </div>
           <div class="slider-row">
@@ -268,29 +295,8 @@
             <button class="hud-danger-btn" id="btnStopVoice" type="button">STOP SPEECH</button>
           </div>
           <div class="btn-pair">
-            <button class="hud-secondary-btn" id="btnTestVoice" type="button">TEST ENGLISH</button>
-            <button class="hud-secondary-btn" id="btnTestVoiceNe" type="button">TEST नेपाली</button>
-          </div>
-        </div>
-
-        <!-- TAB: MEMORY -->
-        <div class="tab-pane" id="pane-memory">
-          <div class="field-group">
-            <label for="inputUserName">YOUR NAME</label>
-            <input type="text" id="inputUserName" class="hud-input" placeholder="How should NOVEX address you?" />
-          </div>
-          <div class="toggle-row">
-            <span>PERSISTENT MEMORY INJECTION</span>
-            <input type="checkbox" id="toggleMemoryEnabled" checked />
-          </div>
-          <div class="field-group add-mem-row">
-            <input type="text" id="inputNewMemory" class="hud-input" placeholder="Add memory (e.g. Working on trading bot)" />
-            <button class="hud-secondary-btn" id="btnAddMemory" type="button">ADD</button>
-          </div>
-          <div class="memory-list" id="memoryList"></div>
-          <div class="btn-pair">
-            <button class="hud-secondary-btn" id="btnClearChat" type="button">CLEAR LOG</button>
-            <button class="hud-danger-btn" id="btnClearMemories" type="button">CLEAR ALL MEMORIES</button>
+            <button class="hud-secondary-btn" id="btnTestVoice" type="button">PREVIEW EN</button>
+            <button class="hud-secondary-btn" id="btnTestVoiceNe" type="button">PREVIEW नेपाली</button>
           </div>
         </div>
 
@@ -328,15 +334,32 @@
           <button class="hud-secondary-btn full-w" id="btnNotifSettings" type="button">NOTIFICATION SETTINGS</button>
         </div>
 
-        <!-- TAB: SECURITY / THEME / CODE BLACK -->
-        <div class="tab-pane" id="pane-security">
+        <!-- TAB: CONFIG (Theme + Memory Vault + Code Black) -->
+        <div class="tab-pane" id="pane-config">
           <div class="field-group">
             <label for="selectTheme">HUD VISUAL THEME</label>
             <select id="selectTheme" class="hud-input">
-              <option value="cyan_neural">Cyan AI (Neon Holographic)</option>
+              <option value="cyan_neural">Cyan AI (Midnight Navy)</option>
               <option value="purple_pulse">Purple Pulse</option>
               <option value="quantum_blue">Quantum Blue</option>
             </select>
+          </div>
+          <div class="field-group">
+            <label for="inputUserName">YOUR NAME</label>
+            <input type="text" id="inputUserName" class="hud-input" placeholder="How should NOVEX address you?" />
+          </div>
+          <div class="toggle-row">
+            <span>PERSISTENT MEMORY INJECTION</span>
+            <input type="checkbox" id="toggleMemoryEnabled" checked />
+          </div>
+          <div class="field-group add-mem-row">
+            <input type="text" id="inputNewMemory" class="hud-input" placeholder="Add memory (e.g. Working on trading bot)" />
+            <button class="hud-secondary-btn" id="btnAddMemory" type="button">ADD</button>
+          </div>
+          <div class="memory-list" id="memoryList"></div>
+          <div class="btn-pair">
+            <button class="hud-secondary-btn" id="btnClearChat" type="button">CLEAR LOG</button>
+            <button class="hud-danger-btn" id="btnClearMemories" type="button">CLEAR MEMORIES</button>
           </div>
           <div class="toggle-row">
             <span>CODE BLACK WARNING SOUND</span>

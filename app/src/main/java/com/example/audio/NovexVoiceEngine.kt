@@ -52,7 +52,8 @@ class NovexVoiceEngine(
     private val onSpeakingStateChanged: (Boolean) -> Unit,
     private val onListeningStateChanged: (Boolean) -> Unit,
     private val onVoiceError: (String) -> Unit,
-    private val onVoiceProfileUpdated: (String) -> Unit = {}
+    private val onVoiceProfileUpdated: (String) -> Unit = {},
+    private val onVoiceProfilesUpdated: (atlasSummary: String, novaSummary: String) -> Unit = { _, _ -> }
 ) : TextToSpeech.OnInitListener {
 
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -67,9 +68,15 @@ class NovexVoiceEngine(
     private var pendingSynthError: (() -> Unit)? = null
     private var currentUtteranceFile: File? = null
 
-    private var selectedEnglishVoice: Voice? = null
-    private var selectedNepaliVoice: Voice? = null
+    private var atlasEnglishVoice: Voice? = null
+    private var atlasNepaliVoice: Voice? = null
+    private var novaEnglishVoice: Voice? = null
+    private var novaNepaliVoice: Voice? = null
     var selectedVoiceSummary: String = "Detecting local voices…"
+        private set
+    var atlasVoiceSummary: String = "Detecting device voices…"
+        private set
+    var novaVoiceSummary: String = "Detecting device voices…"
         private set
 
     @Volatile
@@ -87,6 +94,7 @@ class NovexVoiceEngine(
     private var consecutiveErrors: Int = 0
     private var alarmJob: Job? = null
     private var dspJob: Job? = null
+    private var amplitudeJob: Job? = null
     private var restartRunnable: Runnable? = null
 
     init {
@@ -160,63 +168,72 @@ class NovexVoiceEngine(
     private fun selectBestAvailableVoices() {
         val voices = runCatching { textToSpeech?.voices?.toList().orEmpty() }.getOrDefault(emptyList())
         if (voices.isEmpty()) {
-            selectedEnglishVoice = null
-            selectedNepaliVoice = null
-            selectedVoiceSummary = "System default voice (no voice list exposed)"
+            atlasEnglishVoice = null
+            atlasNepaliVoice = null
+            novaEnglishVoice = null
+            novaNepaliVoice = null
+            atlasVoiceSummary = "Unavailable — device exposes no voice list (using system default)"
+            novaVoiceSummary = "Unavailable — device exposes no voice list (using system default)"
+            selectedVoiceSummary = atlasVoiceSummary
             onVoiceProfileUpdated(selectedVoiceSummary)
+            onVoiceProfilesUpdated(atlasVoiceSummary, novaVoiceSummary)
             return
         }
 
         val maleHints = Regex("(male|man|baritone|bass|deep|iob|iom|iol|gbd|gbb|sfg|tpf|tpd|rishi|prabhat|david|daniel|george|mark|arthur|adam|alex)", RegexOption.IGNORE_CASE)
-        val femaleHints = Regex("(female|woman|girl|samantha|victoria|heera|neerja|kalpana|swara|tpc|iog|iof|gbc|gba)", RegexOption.IGNORE_CASE)
+        val femaleHints = Regex("(female|woman|girl|samantha|victoria|karen|moira|tessa|fiona|heera|neerja|kalpana|swara|tpc|iog|iof|gbc|gba)", RegexOption.IGNORE_CASE)
 
-        fun scoreEnglish(v: Voice): Int {
+        fun scoreVoice(v: Voice, langPrefix: String, preferMale: Boolean): Int {
             val lang = v.locale?.toLanguageTag()?.lowercase(Locale.ROOT).orEmpty()
-            if (!lang.startsWith("en")) return -1000
-            var score = if (lang.startsWith("en-us") || lang.startsWith("en-gb")) 30 else 20
+            var score = when {
+                langPrefix == "en" && (lang.startsWith("en-us") || lang.startsWith("en-gb")) -> 30
+                langPrefix == "en" && lang.startsWith("en") -> 20
+                langPrefix == "ne" && lang.startsWith("ne") -> 50
+                langPrefix == "ne" && lang.startsWith("hi") -> 22
+                else -> return -1000
+            }
             if (!v.isNetworkConnectionRequired) score += 12
-            if (maleHints.containsMatchIn(v.name)) score += 26
-            if (femaleHints.containsMatchIn(v.name)) score -= 22
+            val isMaleHit = maleHints.containsMatchIn(v.name)
+            val isFemaleHit = femaleHints.containsMatchIn(v.name)
+            if (preferMale) {
+                if (isMaleHit) score += 28
+                if (isFemaleHit) score -= 24
+            } else {
+                if (isFemaleHit) score += 28
+                if (isMaleHit) score -= 24
+            }
             if (v.quality >= Voice.QUALITY_HIGH) score += 6
             return score
         }
 
-        fun scoreNepali(v: Voice): Int {
-            val lang = v.locale?.toLanguageTag()?.lowercase(Locale.ROOT).orEmpty()
-            var score = when {
-                lang.startsWith("ne") -> 50
-                lang.startsWith("hi") -> 22
-                else -> return -1000
-            }
-            if (!v.isNetworkConnectionRequired) score += 10
-            if (maleHints.containsMatchIn(v.name)) score += 12
-            return score
+        fun pick(langPrefix: String, preferMale: Boolean): Voice? =
+            voices.map { it to scoreVoice(it, langPrefix, preferMale) }
+                .filter { it.second > -500 }
+                .maxByOrNull { it.second }
+                ?.first
+
+        atlasEnglishVoice = pick("en", preferMale = true)
+        atlasNepaliVoice = pick("ne", preferMale = true)
+        novaEnglishVoice = pick("en", preferMale = false)
+        novaNepaliVoice = pick("ne", preferMale = false)
+
+        atlasVoiceSummary = when {
+            atlasEnglishVoice != null && maleHints.containsMatchIn(atlasEnglishVoice!!.name) ->
+                "${atlasEnglishVoice!!.name} (closest male-leaning match — not guaranteed)"
+            atlasEnglishVoice != null ->
+                "No labeled male voice on device · fallback: ${atlasEnglishVoice!!.name}"
+            else -> "No English male voice available on this device"
         }
-
-        selectedEnglishVoice = voices
-            .map { it to scoreEnglish(it) }
-            .filter { it.second > -500 }
-            .maxByOrNull { it.second }
-            ?.first
-
-        selectedNepaliVoice = voices
-            .map { it to scoreNepali(it) }
-            .filter { it.second > -500 }
-            .maxByOrNull { it.second }
-            ?.first
-
-        selectedVoiceSummary = if (selectedEnglishVoice != null) {
-            val v = selectedEnglishVoice!!
-            val heuristicHit = maleHints.containsMatchIn(v.name)
-            if (heuristicHit) {
-                "${v.name} (male-leaning heuristic — not guaranteed)"
-            } else {
-                "${v.name} (system English voice — gender unverified)"
-            }
-        } else {
-            "System default English voice"
+        novaVoiceSummary = when {
+            novaEnglishVoice != null && femaleHints.containsMatchIn(novaEnglishVoice!!.name) ->
+                "${novaEnglishVoice!!.name} (closest female-leaning match — not guaranteed)"
+            novaEnglishVoice != null ->
+                "No labeled female voice on device · fallback: ${novaEnglishVoice!!.name}"
+            else -> "No English female voice available on this device"
         }
+        selectedVoiceSummary = if (prefs.voiceProfile == "nova") novaVoiceSummary else atlasVoiceSummary
         onVoiceProfileUpdated(selectedVoiceSummary)
+        onVoiceProfilesUpdated(atlasVoiceSummary, novaVoiceSummary)
     }
 
     fun hasMicrophonePermission(): Boolean {
@@ -252,6 +269,8 @@ class NovexVoiceEngine(
     fun stopSpeechOnly() {
         dspJob?.cancel()
         dspJob = null
+        amplitudeJob?.cancel()
+        amplitudeJob = null
         pendingSynthComplete = null
         pendingSynthError = null
         pendingFinishCallback = null
@@ -281,6 +300,7 @@ class NovexVoiceEngine(
         text: String,
         language: NovexLanguage,
         resumeAfter: Boolean = true,
+        profileOverride: String? = null,
         onDone: (() -> Unit)? = null
     ) {
         val cleaned = text
@@ -295,7 +315,7 @@ class NovexVoiceEngine(
             return
         }
 
-        // Stop any active speech immediately before starting the new utterance
+        val activeProfile = profileOverride ?: prefs.voiceProfile
         stopSpeechOnly()
 
         mainHandler.post {
@@ -305,6 +325,8 @@ class NovexVoiceEngine(
         }
 
         val finishCallback = {
+            amplitudeJob?.cancel()
+            amplitudeJob = null
             mainHandler.post {
                 isSpeaking = false
                 onSpeakingStateChanged(false)
@@ -318,15 +340,32 @@ class NovexVoiceEngine(
         }
 
         if (prefs.cinematicFxEnabled) {
-            speakWithDoomDsp(cleaned, language, finishCallback)
+            speakWithDoomDsp(cleaned, language, activeProfile, finishCallback)
         } else {
-            speakDirectTts(cleaned, language, finishCallback)
+            speakDirectTts(cleaned, language, activeProfile, finishCallback)
         }
     }
 
-    private fun configureTtsForLanguage(tts: TextToSpeech, language: NovexLanguage) {
+    fun previewVoice(
+        profileKey: String,
+        language: NovexLanguage,
+        resumeAfter: Boolean = false,
+        onDone: (() -> Unit)? = null
+    ) {
+        val sample = if (language == NovexLanguage.NEPALI) {
+            if (profileKey == "nova") "नमस्ते। म नोभा हुँ, तपाईंको प्राकृतिक एआई आवाज।"
+            else "नमस्ते। म एटलस हुँ। नोभेक्स आवाज प्रणाली सक्रिय छ।"
+        } else {
+            if (profileKey == "nova") "Hello. I am NOVA, your calm and clear conversational AI voice."
+            else "Systems online. I am ATLAS, standing by for your command."
+        }
+        speak(sample, language, resumeAfter = resumeAfter, profileOverride = profileKey, onDone = onDone)
+    }
+
+    private fun configureTtsForLanguage(tts: TextToSpeech, language: NovexLanguage, profileKey: String) {
+        val isNova = profileKey == "nova"
         if (language == NovexLanguage.NEPALI) {
-            val neVoice = selectedNepaliVoice
+            val neVoice = if (isNova) novaNepaliVoice else atlasNepaliVoice
             if (neVoice != null) {
                 runCatching { tts.voice = neVoice }
             } else {
@@ -339,7 +378,7 @@ class NovexVoiceEngine(
                 }
             }
         } else {
-            val enVoice = selectedEnglishVoice
+            val enVoice = if (isNova) novaEnglishVoice else atlasEnglishVoice
             if (enVoice != null) {
                 runCatching { tts.voice = enVoice }
             } else {
@@ -347,19 +386,24 @@ class NovexVoiceEngine(
             }
         }
 
-        // Deepness (0..100) maps to deep commanding pitch (1.05..0.58) preserving intelligibility
-        val pitch = (1.05f - (prefs.voiceDeepness / 100f) * 0.47f).coerceIn(0.52f, 1.15f)
-        tts.setPitch(pitch)
+        // ATLAS uses deep cinematic pitch; NOVA uses smooth natural pitch — both honor user pitch offset.
+        val basePitch = if (isNova) {
+            1.04f + prefs.voicePitchOffset
+        } else {
+            (1.05f - (prefs.voiceDeepness / 100f) * 0.47f) + prefs.voicePitchOffset
+        }
+        tts.setPitch(basePitch.coerceIn(0.52f, 1.35f))
         tts.setSpeechRate(prefs.speechSpeed.coerceIn(0.65f, 1.35f))
     }
 
-    private fun speakWithDoomDsp(text: String, language: NovexLanguage, onComplete: () -> Unit) {
+    private fun speakWithDoomDsp(text: String, language: NovexLanguage, profileKey: String, onComplete: () -> Unit) {
+        val isNova = profileKey == "nova"
         val action = {
             val tts = textToSpeech
             if (tts == null || !ttsReady) {
                 onComplete()
             } else {
-                configureTtsForLanguage(tts, language)
+                configureTtsForLanguage(tts, language, profileKey)
                 val rawFile = File(context.cacheDir, "novex_raw_${System.currentTimeMillis()}.wav")
                 val procFile = File(context.cacheDir, "novex_doom_${System.currentTimeMillis()}.wav")
                 currentUtteranceFile = rawFile
@@ -371,35 +415,47 @@ class NovexVoiceEngine(
 
                 pendingSynthComplete = {
                     dspJob = scope.launch {
-                        val processedBytes = withContext(Dispatchers.IO) {
+                        val processedAndEnv = withContext(Dispatchers.IO) {
                             runCatching {
                                 if (!rawFile.exists() || rawFile.length() < 44L) return@runCatching null
-                                DoomAudioProcessor.processWavBytes(
-                                    rawFile.readBytes(),
+                                val rawBytes = rawFile.readBytes()
+                                val cfg = if (isNova) {
+                                    // NOVA: lighter clarity processing without heavy dark bass saturation
+                                    DoomAudioProcessor.Config(
+                                        deepness = 18,
+                                        bass = 20,
+                                        volume = prefs.voiceVolume,
+                                        enabled = true
+                                    )
+                                } else {
+                                    // ATLAS: full deep cinematic DSP
                                     DoomAudioProcessor.Config(
                                         deepness = prefs.voiceDeepness,
                                         bass = prefs.voiceBass,
                                         volume = prefs.voiceVolume,
                                         enabled = true
                                     )
-                                )
+                                }
+                                val out = DoomAudioProcessor.processWavBytes(rawBytes, cfg) ?: return@runCatching null
+                                val env = DoomAudioProcessor.extractEnvelope(out, windowMs = 45)
+                                out to env
                             }.getOrNull()
                         }
                         rawFile.delete()
 
-                        if (processedBytes == null) {
-                            // Graceful fallback to direct Android TTS
-                            speakDirectTts(text, language, onComplete)
+                        if (processedAndEnv == null) {
+                            speakDirectTts(text, language, profileKey, onComplete)
                         } else {
+                            val (processedBytes, envelope) = processedAndEnv
                             val wrote = runCatching {
                                 procFile.writeBytes(processedBytes)
                                 true
                             }.getOrDefault(false)
                             if (!wrote) {
-                                speakDirectTts(text, language, onComplete)
+                                speakDirectTts(text, language, profileKey, onComplete)
                             } else {
                                 currentUtteranceFile = procFile
-                                playProcessedWav(procFile, onComplete)
+                                playProcessedWav(procFile, envelope, onComplete)
                             }
                         }
                     }
@@ -407,7 +463,7 @@ class NovexVoiceEngine(
 
                 pendingSynthError = {
                     rawFile.delete()
-                    speakDirectTts(text, language, onComplete)
+                    speakDirectTts(text, language, profileKey, onComplete)
                 }
 
                 val rc = runCatching {
@@ -418,7 +474,7 @@ class NovexVoiceEngine(
                     pendingSynthComplete = null
                     pendingSynthError = null
                     rawFile.delete()
-                    speakDirectTts(text, language, onComplete)
+                    speakDirectTts(text, language, profileKey, onComplete)
                 }
             }
         }
@@ -436,7 +492,7 @@ class NovexVoiceEngine(
         }
     }
 
-    private fun playProcessedWav(file: File, onComplete: () -> Unit) {
+    private fun playProcessedWav(file: File, envelope: FloatArray, onComplete: () -> Unit) {
         mainHandler.post {
             stopMediaPlayer()
             runCatching {
@@ -451,12 +507,18 @@ class NovexVoiceEngine(
                     val vol = (prefs.voiceVolume / 100f).coerceIn(0f, 1f)
                     setVolume(vol, vol)
                     setOnCompletionListener { mp ->
+                        amplitudeJob?.cancel()
+                        amplitudeJob = null
+                        onRmsLevel(0f)
                         mp.release()
                         if (mediaPlayer === mp) mediaPlayer = null
                         file.delete()
                         onComplete()
                     }
                     setOnErrorListener { mp, _, _ ->
+                        amplitudeJob?.cancel()
+                        amplitudeJob = null
+                        onRmsLevel(0f)
                         mp.release()
                         if (mediaPlayer === mp) mediaPlayer = null
                         file.delete()
@@ -467,6 +529,21 @@ class NovexVoiceEngine(
                     start()
                 }
                 mediaPlayer = player
+
+                // Emit real PCM amplitude envelope frames synchronized to playback position
+                if (envelope.isNotEmpty()) {
+                    amplitudeJob?.cancel()
+                    amplitudeJob = scope.launch {
+                        while (isActive && mediaPlayer === player) {
+                            val posMs = runCatching { if (player.isPlaying) player.currentPosition else -1 }.getOrDefault(-1)
+                            if (posMs < 0) break
+                            val idx = (posMs / 45).coerceIn(0, envelope.lastIndex)
+                            onRmsLevel(envelope[idx])
+                            delay(45L)
+                        }
+                        onRmsLevel(0f)
+                    }
+                }
             }.onFailure {
                 file.delete()
                 onComplete()
@@ -484,13 +561,13 @@ class NovexVoiceEngine(
         mediaPlayer = null
     }
 
-    private fun speakDirectTts(text: String, language: NovexLanguage, onComplete: () -> Unit) {
+    private fun speakDirectTts(text: String, language: NovexLanguage, profileKey: String, onComplete: () -> Unit) {
         val action = {
             val tts = textToSpeech
             if (tts == null || !ttsReady) {
                 onComplete()
             } else {
-                configureTtsForLanguage(tts, language)
+                configureTtsForLanguage(tts, language, profileKey)
                 val params = Bundle().apply {
                     putFloat(TextToSpeech.Engine.KEY_PARAM_VOLUME, (prefs.voiceVolume / 100f).coerceIn(0f, 1f))
                 }

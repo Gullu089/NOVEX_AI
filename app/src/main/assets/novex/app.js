@@ -25,8 +25,12 @@
   let lastMessageCount = -1;
   let lastMemoryCount = -1;
 
-  const cpuHistory = [12, 16, 15, 20, 18, 17];
-  const ramHistory = [42, 43, 45, 44, 46, 45];
+  // Strictly real telemetry only — zero fabricated seed values
+  const cpuHistory = [];
+  const ramHistory = [];
+  const reducedMotion = Boolean(
+    window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches
+  );
 
   const $ = (id) => document.getElementById(id);
 
@@ -35,12 +39,14 @@
     ? new window.NovexHoloCore($('reactorCanvas'))
     : null;
 
-  // Initialize DOOM cinematic local voice engine (zero paid APIs)
+  // Initialize dual-profile local voice engine (ATLAS & NOVA, zero paid APIs)
   const doomVoice = (typeof window.NovexDoomVoiceEngine === 'function')
     ? new window.NovexDoomVoiceEngine({
         onVoicesUpdated: (status) => {
           if ($('voiceSelectedStatus')) $('voiceSelectedStatus').textContent = status.selectionNote;
           if ($('voiceDspStatus')) $('voiceDspStatus').textContent = status.dspPipelineNote;
+          if ($('atlasVoiceNote')) $('atlasVoiceNote').textContent = status.atlasNote || '';
+          if ($('novaVoiceNote')) $('novaVoiceNote').textContent = status.novaNote || '';
         },
         onStateChange: (vs) => {
           if (vs && vs.speaking) {
@@ -123,19 +129,23 @@
   updateClock();
   setInterval(updateClock, 1000);
 
-  // Browser Battery & Online fallback indicators
+  // Browser Battery (shown ONLY when real data is exposed by device/browser)
   if (navigator.getBattery) {
     navigator.getBattery().then((batt) => {
       const paint = () => {
-        if (!currentState.telemetry) {
-          const pct = Math.round((batt.level || 0) * 100);
+        if (!currentState.telemetry && typeof batt.level === 'number' && batt.level >= 0) {
+          const pct = Math.round(batt.level * 100);
           $('topBattChip').textContent = batt.charging ? `BATT ⚡${pct}%` : `BATT ${pct}%`;
+          $('topBattChip').hidden = false;
         }
       };
       paint();
       batt.addEventListener('levelchange', paint);
       batt.addEventListener('chargingchange', paint);
     }).catch(() => {});
+  }
+  if (!currentState.telemetry && typeof navigator.onLine === 'boolean') {
+    $('netChip').textContent = navigator.onLine ? 'ONLINE' : 'OFFLINE';
   }
   window.addEventListener('online', () => { if (!currentState.telemetry) $('netChip').textContent = 'ONLINE'; });
   window.addEventListener('offline', () => { if (!currentState.telemetry) $('netChip').textContent = 'OFFLINE'; });
@@ -194,16 +204,18 @@
         rms = Math.max(rms, (sum / waveData.length) / 200);
       }
 
-      wavePhase += (vs === 'THINKING' ? 0.14 : vs === 'SPEAKING' ? 0.11 : 0.06);
+      if (!reducedMotion) {
+        wavePhase += (vs === 'THINKING' ? 0.14 : vs === 'SPEAKING' ? 0.11 : 0.06);
+      }
 
       for (let i = 0; i < bars; i++) {
         const cf = 1 - Math.abs((i - (bars - 1) / 2) / (bars / 2));
         const env = cf * cf;
         let amp = 0.08;
-        if (vs === 'IDLE') amp = 0.14 + Math.abs(Math.sin(wavePhase + i * 0.35)) * 0.18 * env;
-        else if (vs === 'LISTENING') amp = 0.16 + (0.28 + rms * 0.72) * Math.abs(Math.sin(wavePhase * 1.4 + i * 0.55)) * env;
-        else if (vs === 'THINKING') amp = 0.22 + Math.abs(Math.sin(wavePhase * 2.1 + i * 0.7)) * 0.62 * env;
-        else if (vs === 'SPEAKING') amp = 0.20 + (0.35 + rms * 0.65) * Math.abs(Math.sin(wavePhase * 1.8 + i * 0.6)) * env;
+        if (vs === 'IDLE') amp = reducedMotion ? 0.14 : 0.14 + Math.abs(Math.sin(wavePhase + i * 0.35)) * 0.18 * env;
+        else if (vs === 'LISTENING') amp = 0.12 + rms * Math.abs(Math.sin(wavePhase * 1.4 + i * 0.55)) * env;
+        else if (vs === 'THINKING') amp = reducedMotion ? 0.28 : 0.22 + Math.abs(Math.sin(wavePhase * 2.1 + i * 0.7)) * 0.62 * env;
+        else if (vs === 'SPEAKING') amp = 0.12 + rms * Math.abs(Math.sin(wavePhase * 1.8 + i * 0.6)) * env;
 
         const bh = Math.max(2.5, amp * h * 0.9);
         const x = i * slot + (slot - bw) / 2;
@@ -218,7 +230,9 @@
         ctx.fillRect(x, cy - bh / 2, bw, bh);
       }
     }
-    waveRaf = requestAnimationFrame(drawWaveform);
+    if (!reducedMotion) {
+      waveRaf = requestAnimationFrame(drawWaveform);
+    }
   }
   drawWaveform();
 
@@ -281,22 +295,40 @@
 
   function renderTelemetry(t) {
     if (!t) return;
-    const cpu = Math.max(0, Math.min(100, Number(t.cpuPercent || 0)));
-    const ram = Math.max(0, Math.min(100, Number(t.ramPercent || 0)));
-    const batt = Math.max(0, Math.min(100, Number(t.batteryPercent || 0)));
+    const rawCpu = Number(t.cpuPercent);
+    const rawRam = Number(t.ramPercent);
+    const rawBatt = Number(t.batteryPercent);
+    const rawTemp = Number(t.batteryTempC);
 
-    cpuHistory.push(cpu);
-    if (cpuHistory.length > 20) cpuHistory.shift();
-    ramHistory.push(ram);
-    if (ramHistory.length > 20) ramHistory.shift();
+    if (Number.isFinite(rawCpu) && rawCpu >= 0) {
+      cpuHistory.push(Math.max(0, Math.min(100, rawCpu)));
+      if (cpuHistory.length > 20) cpuHistory.shift();
+      $('cpuVal').textContent = `${Math.round(rawCpu)}%`;
+    } else {
+      $('cpuVal').textContent = t.cpuSource === 'calibrating' ? 'CAL' : 'N/A';
+    }
 
-    $('cpuVal').textContent = `${cpu}%`;
-    $('ramVal').textContent = `${ram}%`;
-    $('ramUsedLabel').textContent = `${t.ramUsedMb || 0} MB`;
-    $('tempVal').textContent = `${(t.batteryTempC || 0).toFixed(1)}°C`;
-    $('topBattChip').textContent = t.isCharging ? `BATT ⚡${batt}%` : `BATT ${batt}%`;
-    $('netChip').textContent = String(t.networkType || 'OFF');
-    $('coreModeLabel').textContent = currentState.serviceRunning ? 'CORE: FGS' : 'CORE: IDLE';
+    if (Number.isFinite(rawRam) && rawRam >= 0) {
+      ramHistory.push(Math.max(0, Math.min(100, rawRam)));
+      if (ramHistory.length > 20) ramHistory.shift();
+      $('ramVal').textContent = `${Math.round(rawRam)}%`;
+    } else {
+      $('ramVal').textContent = 'N/A';
+    }
+
+    $('ramUsedLabel').textContent = (Number(t.ramTotalMb) > 0) ? `${t.ramUsedMb} MB` : 'UNAVAIL';
+    $('tempVal').textContent = (Number.isFinite(rawTemp) && rawTemp >= 0) ? `${rawTemp.toFixed(1)}°C` : 'N/A';
+
+    if (Number.isFinite(rawBatt) && rawBatt >= 0) {
+      $('topBattChip').textContent = t.isCharging ? `BATT ⚡${Math.round(rawBatt)}%` : `BATT ${Math.round(rawBatt)}%`;
+      $('topBattChip').hidden = false;
+    } else {
+      $('topBattChip').hidden = true;
+    }
+
+    $('netChip').textContent = String(t.networkType || 'OFFLINE');
+    const activeProfile = (doomVoice && doomVoice.config.profile) || (currentState.config && currentState.config.voiceProfile) || 'atlas';
+    $('coreModeLabel').textContent = `VOICE: ${String(activeProfile).toUpperCase()}`;
 
     drawSparkline('cpuSpark', cpuHistory, '#00f0ff');
     drawSparkline('ramSpark', ramHistory, '#a855f7');
@@ -305,16 +337,16 @@
     if (grid && !$('settingsModal').hidden) {
       grid.textContent = '';
       const entries = [
-        ['DEVICE', t.deviceModel || 'Android'],
-        ['OS', t.androidVersion || '-'],
-        ['CPU CORES', `${t.cpuCores || '-'} Cores`],
-        ['CPU LOAD', `${cpu}%`],
-        ['RAM', `${t.ramUsedMb || 0} / ${t.ramTotalMb || 0} MB`],
-        ['BATTERY', `${batt}% · ${(t.batteryTempC || 0).toFixed(1)}°C`],
-        ['STORAGE', `${t.storageUsedGb || 0} / ${t.storageTotalGb || 0} GB`],
+        ['DEVICE', t.deviceModel || 'Unavailable'],
+        ['OS', t.androidVersion || 'Unavailable'],
+        ['CPU', (Number.isFinite(rawCpu) && rawCpu >= 0) ? `${Math.round(rawCpu)}% (${t.cpuCores || '?'} cores)` : (t.cpuSource === 'calibrating' ? 'Calibrating…' : 'Unavailable')],
+        ['RAM', (Number(t.ramTotalMb) > 0) ? `${t.ramUsedMb} / ${t.ramTotalMb} MB` : 'Unavailable'],
+        ['BATTERY', (Number.isFinite(rawBatt) && rawBatt >= 0) ? `${Math.round(rawBatt)}%${(Number.isFinite(rawTemp) && rawTemp >= 0) ? ` · ${rawTemp.toFixed(1)}°C` : ''}` : 'Unavailable'],
+        ['STORAGE', (Number(t.storageTotalGb) > 0) ? `${t.storageUsedGb} / ${t.storageTotalGb} GB` : 'Unavailable'],
         ['SERVICE', currentState.serviceRunning ? 'ACTIVE (FGS)' : 'STOPPED'],
         ['3D ENGINE', holoCore ? holoCore.getRendererMode().toUpperCase() : 'OFF'],
-        ['NETWORK', t.networkType || 'OFFLINE']
+        ['NETWORK', t.networkType || 'OFFLINE'],
+        ['LOCATION', (currentState.weather && currentState.weather.available) ? String(currentState.weather.locationLabel || 'Available') : 'Unavailable']
       ];
       entries.forEach(([k, v]) => {
         const card = document.createElement('div');
@@ -419,12 +451,19 @@
     $('inputOpenRouterEndpoint').value = cfg.openRouterEndpoint || 'https://openrouter.ai/api/v1/chat/completions';
     $('selectLanguage').value = cfg.languageMode || 'auto';
 
+    const profile = (cfg.voiceProfile === 'nova' || cfg.voiceProfile === 'atlas')
+      ? cfg.voiceProfile
+      : ((doomVoice && doomVoice.config.profile) || 'atlas');
+    const pitchOffset = Number(cfg.voicePitchOffset ?? (doomVoice ? doomVoice.config.pitchOffset : 0));
     const deepness = Number(cfg.voiceDeepness ?? 75);
     const bass = Number(cfg.voiceBass ?? 70);
     const speed = Number(cfg.speechSpeed ?? 0.92);
     const vol = Number(cfg.voiceVolume ?? 92);
     const fx = cfg.cinematicFxEnabled !== false;
 
+    applyProfileUi(profile);
+    $('rangePitchOffset').value = pitchOffset.toFixed(2);
+    $('valPitchOffset').textContent = `${pitchOffset >= 0 ? '+' : ''}${pitchOffset.toFixed(2)}`;
     $('rangeDeepness').value = String(deepness);
     $('valDeepness').textContent = `${Math.round(deepness)}%`;
     $('rangeBass').value = String(bass);
@@ -438,10 +477,12 @@
     $('valSensitivity').textContent = String(cfg.voiceSensitivity || 7);
 
     if (doomVoice) {
-      doomVoice.updateConfig({ deepness, bass, speed, volume: vol / 100, cinematicFx: fx });
+      doomVoice.updateConfig({ profile, pitchOffset, deepness, bass, speed, volume: vol / 100, cinematicFx: fx });
       const st = doomVoice.getVoiceStatus();
       if ($('voiceSelectedStatus')) $('voiceSelectedStatus').textContent = st.selectionNote;
       if ($('voiceDspStatus')) $('voiceDspStatus').textContent = st.dspPipelineNote;
+      if ($('atlasVoiceNote')) $('atlasVoiceNote').textContent = st.atlasNote || '';
+      if ($('novaVoiceNote')) $('novaVoiceNote').textContent = st.novaNote || '';
     }
 
     $('inputUserName').value = cfg.userName || '';
@@ -451,6 +492,23 @@
     $('toggleAutoListen').checked = cfg.autoStartListeningOnPowerOn !== false;
     $('toggleWakeLock').checked = cfg.wakeLockEnabled !== false;
     $('toggleCbSound').checked = cfg.codeBlackSoundEnabled !== false;
+  }
+
+  function applyProfileUi(profile) {
+    const isNova = profile === 'nova';
+    $('cardProfileAtlas').classList.toggle('active', !isNova);
+    $('cardProfileNova').classList.toggle('active', isNova);
+    document.querySelectorAll('.atlas-only').forEach((el) => {
+      el.hidden = isNova;
+    });
+    if ($('labelDspToggle')) {
+      $('labelDspToggle').textContent = isNova
+        ? 'CLARITY DSP (LIGHT COMP & WARMTH)'
+        : 'CINEMATIC DSP (EQ / SAT / COMP / REVERB)';
+    }
+    if ($('coreModeLabel')) {
+      $('coreModeLabel').textContent = `VOICE: ${isNova ? 'NOVA' : 'ATLAS'}`;
+    }
   }
 
   function applyState(incoming, forceConfigSync = false) {
@@ -467,10 +525,17 @@
     const visualState = mapToFiveState(currentState.voiceState, currentState.poweredOn, currentState.codeBlackActive);
     setVisualVoiceState(visualState, Number(currentState.audioLevel || 0));
 
+    const micChip = $('micChip');
+    if (micChip) {
+      const micOn = currentState.poweredOn && visualState === 'LISTENING';
+      micChip.textContent = micOn ? 'MIC ON' : 'MIC READY';
+      micChip.classList.toggle('active', micOn);
+    }
+
     const langMode = (currentState.config && currentState.config.languageMode) || 'auto';
     const detected = (currentState.detectedLanguage || 'en').toUpperCase();
     $('langBadge').textContent = langMode === 'auto' ? `${detected} / AUTO` : `${langMode.toUpperCase()} LOCK`;
-    $('voiceStatusText').textContent = String(currentState.statusDetail || 'System Standby');
+    $('voiceStatusText').textContent = String(currentState.statusDetail || 'System Standby — Disconnected');
     $('partialCaption').textContent = String(currentState.partialTranscript || '');
     $('btnPower').classList.toggle('active', Boolean(currentState.poweredOn));
     $('btnStopInline').hidden = visualState !== 'SPEAKING';
@@ -511,15 +576,16 @@
   function switchTab(tabName) {
     document.querySelectorAll('.tab-btn').forEach((btn) => btn.classList.toggle('active', btn.dataset.tab === tabName));
     document.querySelectorAll('.tab-pane').forEach((pane) => pane.classList.toggle('active', pane.id === `pane-${tabName}`));
-    const titles = { brain: 'AI BRAIN CONFIG', voice: 'VOICE SUBSYSTEM', memory: 'MEMORY VAULT', system: 'SYSTEM TELEMETRY', security: 'THEME & CODE BLACK' };
+    const titles = { brain: 'AI BRAIN CONFIG', voice: 'VOICE LAB // PROFILES', system: 'SYSTEM TELEMETRY', config: 'CONFIG & MEMORY' };
     $('modalTitle').textContent = titles[tabName] || 'SYSTEM CONSOLE';
   }
 
-  // Event wiring
+  // Event wiring (4 navigation sections)
   $('btnBrain').addEventListener('click', () => openModal('brain'));
   $('btnVoice').addEventListener('click', () => openModal('voice'));
   $('btnSysInfo').addEventListener('click', () => openModal('system'));
-  $('btnSettings').addEventListener('click', () => openModal('security'));
+  $('btnSettings').addEventListener('click', () => openModal('config'));
+  $('btnTopSettings').addEventListener('click', () => openModal('config'));
   $('btnCloseModal').addEventListener('click', closeModal);
   document.querySelectorAll('.tab-btn').forEach((btn) => btn.addEventListener('click', () => switchTab(btn.dataset.tab)));
 
@@ -595,25 +661,47 @@
     showToast('AI Brain settings saved securely.');
   });
 
-  function pushDoomConfigPreview() {
+  let selectedProfile = (doomVoice && doomVoice.config.profile) || 'atlas';
+
+  function pushVoiceConfigPreview() {
     if (!doomVoice) return;
     doomVoice.updateConfig({
+      profile: selectedProfile,
+      pitchOffset: Number($('rangePitchOffset').value),
       deepness: Number($('rangeDeepness').value),
       bass: Number($('rangeBass').value),
       speed: Number($('rangeSpeed').value),
       volume: Number($('rangeVolume').value) / 100,
       cinematicFx: Boolean($('toggleCinematicFx').checked)
     });
+    const st = doomVoice.getVoiceStatus();
+    if ($('voiceSelectedStatus')) $('voiceSelectedStatus').textContent = st.selectionNote;
   }
-  $('rangeDeepness').addEventListener('input', (e) => { $('valDeepness').textContent = `${e.target.value}%`; pushDoomConfigPreview(); });
-  $('rangeBass').addEventListener('input', (e) => { $('valBass').textContent = `${e.target.value}%`; pushDoomConfigPreview(); });
-  $('rangeSpeed').addEventListener('input', (e) => { $('valSpeed').textContent = `${Number(e.target.value).toFixed(2)}x`; pushDoomConfigPreview(); });
-  $('rangeVolume').addEventListener('input', (e) => { $('valVolume').textContent = `${e.target.value}%`; pushDoomConfigPreview(); });
-  $('toggleCinematicFx').addEventListener('change', pushDoomConfigPreview);
+
+  [$('cardProfileAtlas'), $('cardProfileNova')].forEach((card) => {
+    card.addEventListener('click', () => {
+      selectedProfile = card.dataset.profile === 'nova' ? 'nova' : 'atlas';
+      applyProfileUi(selectedProfile);
+      pushVoiceConfigPreview();
+    });
+  });
+
+  $('rangePitchOffset').addEventListener('input', (e) => {
+    const v = Number(e.target.value);
+    $('valPitchOffset').textContent = `${v >= 0 ? '+' : ''}${v.toFixed(2)}`;
+    pushVoiceConfigPreview();
+  });
+  $('rangeDeepness').addEventListener('input', (e) => { $('valDeepness').textContent = `${e.target.value}%`; pushVoiceConfigPreview(); });
+  $('rangeBass').addEventListener('input', (e) => { $('valBass').textContent = `${e.target.value}%`; pushVoiceConfigPreview(); });
+  $('rangeSpeed').addEventListener('input', (e) => { $('valSpeed').textContent = `${Number(e.target.value).toFixed(2)}x`; pushVoiceConfigPreview(); });
+  $('rangeVolume').addEventListener('input', (e) => { $('valVolume').textContent = `${e.target.value}%`; pushVoiceConfigPreview(); });
+  $('toggleCinematicFx').addEventListener('change', pushVoiceConfigPreview);
   $('rangeSensitivity').addEventListener('input', (e) => { $('valSensitivity').textContent = String(e.target.value); });
 
   $('btnSaveVoice').addEventListener('click', () => {
     const payload = {
+      voiceProfile: selectedProfile,
+      voicePitchOffset: Number($('rangePitchOffset').value),
       voiceDeepness: Number($('rangeDeepness').value),
       voiceBass: Number($('rangeBass').value),
       speechSpeed: Number($('rangeSpeed').value),
@@ -621,9 +709,9 @@
       cinematicFxEnabled: Boolean($('toggleCinematicFx').checked),
       voiceSensitivity: Number($('rangeSensitivity').value)
     };
-    pushDoomConfigPreview();
+    pushVoiceConfigPreview();
     if (bridge) bridge.saveVoiceConfig(JSON.stringify(payload));
-    showToast('DOOM voice settings saved.');
+    showToast(`${selectedProfile.toUpperCase()} voice profile saved.`);
   });
 
   const stopSpeechNow = () => {
@@ -635,15 +723,25 @@
   $('btnStopInline').addEventListener('click', stopSpeechNow);
 
   $('btnTestVoice').addEventListener('click', () => {
-    pushDoomConfigPreview();
+    pushVoiceConfigPreview();
     if (bridge) bridge.testVoice('en');
-    else if (doomVoice) doomVoice.speak('Systems online. NOVEX voice core is active and awaiting your command.', { languageMode: 'en', userGesture: true, playCue: true });
+    else if (doomVoice) doomVoice.preview(selectedProfile, 'en');
   });
   $('btnTestVoiceNe').addEventListener('click', () => {
-    pushDoomConfigPreview();
+    pushVoiceConfigPreview();
     if (bridge) bridge.testVoice('ne');
-    else if (doomVoice) doomVoice.speak('नमस्ते! म नोभेक्स हुँ। आवाज परीक्षण सफल भयो।', { languageMode: 'ne', userGesture: true, playCue: true });
+    else if (doomVoice) doomVoice.preview(selectedProfile, 'ne');
   });
+
+  const clearChatNow = () => {
+    if (bridge) bridge.clearConversation();
+    currentState.messages = [];
+    lastMessageCount = -1;
+    renderMessages([]);
+    showToast('Conversation cleared.');
+  };
+  $('btnClearChat').addEventListener('click', clearChatNow);
+  $('btnClearChatInline').addEventListener('click', clearChatNow);
 
   $('inputUserName').addEventListener('change', (e) => { if (bridge) bridge.saveSystemConfig(JSON.stringify({ userName: e.target.value.trim() })); });
   $('toggleMemoryEnabled').addEventListener('change', (e) => { if (bridge) bridge.saveSystemConfig(JSON.stringify({ memoryEnabled: Boolean(e.target.checked) })); });
@@ -655,7 +753,6 @@
     lastMemoryCount = -1;
     showToast('Memory saved.');
   });
-  $('btnClearChat').addEventListener('click', () => { if (bridge) bridge.clearConversation(); lastMessageCount = -1; showToast('Conversation log cleared.'); });
   $('btnClearMemories').addEventListener('click', () => { if (bridge) bridge.clearAllMemories(); lastMemoryCount = -1; showToast('All memories cleared.'); });
 
   ['selectWeatherUnit', 'selectWeatherRefresh', 'toggleAutoListen', 'toggleWakeLock', 'selectTheme', 'toggleCbSound'].forEach((id) => {
@@ -681,10 +778,7 @@
   $('btnTriggerCodeBlack').addEventListener('click', () => { closeModal(); if (bridge) bridge.activateCodeBlack(); });
   $('cbExitCorner').addEventListener('click', (e) => { e.stopPropagation(); if (bridge) bridge.registerCodeBlackCornerTap(); });
 
-  // Draw initial sparklines
-  drawSparkline('cpuSpark', cpuHistory, '#00f0ff');
-  drawSparkline('ramSpark', ramHistory, '#a855f7');
-
+  applyProfileUi(selectedProfile);
   if (bridge && typeof bridge.requestInitialSync === 'function') {
     bridge.requestInitialSync();
   }

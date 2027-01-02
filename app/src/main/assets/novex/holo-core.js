@@ -58,6 +58,14 @@
       this.lastMs = 0;
       this.phase = 0;
       this.running = true;
+      this.reducedMotion = Boolean(
+        window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches
+      );
+      if (window.matchMedia) {
+        const mq = window.matchMedia('(prefers-reduced-motion: reduce)');
+        const onMq = (e) => { this.reducedMotion = Boolean(e.matches); this._renderOnce(); };
+        if (mq.addEventListener) mq.addEventListener('change', onMq);
+      }
 
       if (!canvas) return;
       if (window.THREE && this._initThree()) {
@@ -89,6 +97,19 @@
       this.state = key;
       this.audioLevel = Math.max(0, Math.min(1, Number(audioLevel) || 0));
       this.theme = theme || 'cyan_neural';
+      if (this.reducedMotion) this._renderOnce();
+    }
+
+    _renderOnce() {
+      const pal = this._getPalette();
+      const liveAmp = (this.state === 'SPEAKING' || this.state === 'LISTENING')
+        ? this.audioLevel
+        : this.state === 'THINKING' ? 0.25 : 0;
+      if (this.mode === 'three' && this._three) {
+        this._renderThree(pal, liveAmp);
+      } else if (this.ctx) {
+        this._renderCanvas2D(pal, liveAmp);
+      }
     }
 
     getRendererMode() {
@@ -243,13 +264,15 @@
       this.lastMs = nowMs;
 
       const pal = this._getPalette();
-      this.phase += dt * pal.speed;
+      if (!this.reducedMotion) {
+        this.phase += dt * pal.speed;
+      }
 
       const liveAmp =
-        this.state === 'SPEAKING' ? 0.32 + this.audioLevel * 0.68 + Math.abs(Math.sin(this.phase * 5)) * 0.25 :
-        this.state === 'LISTENING' ? Math.max(0.1, this.audioLevel) :
-        this.state === 'THINKING' ? 0.24 + Math.abs(Math.sin(this.phase * 4)) * 0.2 :
-        this.state === 'IDLE' ? 0.06 + Math.abs(Math.sin(this.phase * 1.5)) * 0.05 : 0;
+        this.state === 'SPEAKING' ? this.audioLevel :
+        this.state === 'LISTENING' ? this.audioLevel :
+        this.state === 'THINKING' ? (this.reducedMotion ? 0.25 : 0.22 + Math.abs(Math.sin(this.phase * 4)) * 0.2) :
+        this.state === 'IDLE' ? (this.reducedMotion ? 0.04 : 0.05 + Math.abs(Math.sin(this.phase * 1.5)) * 0.05) : 0;
 
       if (this.mode === 'three' && this._three) {
         this._renderThree(pal, liveAmp);
@@ -257,7 +280,9 @@
         this._renderCanvas2D(pal, liveAmp);
       }
 
-      this.rafId = requestAnimationFrame((ms) => this._tick(ms));
+      if (!this.reducedMotion) {
+        this.rafId = requestAnimationFrame((ms) => this._tick(ms));
+      }
     }
 
     _renderThree(pal, liveAmp) {
@@ -311,16 +336,35 @@
 
       ctx.clearRect(0, 0, w, h);
 
-      // Ambient volumetric halo
-      const halo = ctx.createRadialGradient(cx, cy, maxR * 0.05, cx, cy, maxR * 1.16);
-      const ha = offline ? 0.14 : 0.28 + liveAmp * 0.22;
+      // Ambient volumetric halo (cyan + electric blue + purple)
+      const halo = ctx.createRadialGradient(cx, cy, maxR * 0.05, cx, cy, maxR * 1.22);
+      const ha = offline ? 0.14 : 0.28 + liveAmp * 0.24;
       halo.addColorStop(0, `rgba(${pr},${pg},${pb},${ha})`);
-      halo.addColorStop(0.5, `rgba(${sr},${sg},${sb},${ha * 0.38})`);
+      halo.addColorStop(0.45, `rgba(41,121,255,${offline ? 0.05 : ha * 0.45})`);
+      halo.addColorStop(0.75, `rgba(${sr},${sg},${sb},${ha * 0.34})`);
       halo.addColorStop(1, 'rgba(0,0,0,0)');
       ctx.fillStyle = halo;
       ctx.beginPath();
-      ctx.arc(cx, cy, maxR * 1.16, 0, Math.PI * 2);
+      ctx.arc(cx, cy, maxR * 1.22, 0, Math.PI * 2);
       ctx.fill();
+
+      // Subtle radial light rays behind sphere when active
+      if (!offline) {
+        const bgRays = 18;
+        const rLen = maxR * (0.95 + liveAmp * 0.18);
+        ctx.lineWidth = 2.2;
+        ctx.lineCap = 'round';
+        for (let i = 0; i < bgRays; i++) {
+          const ang = (i * Math.PI * 2) / bgRays + t * 0.09;
+          const ra = (0.045 + liveAmp * 0.08) * (i % 2 === 0 ? 1 : 0.55);
+          const rc = i % 3 === 0 ? `${sr},${sg},${sb}` : (i % 2 === 0 ? `${pr},${pg},${pb}` : '41,121,255');
+          ctx.strokeStyle = `rgba(${rc},${ra})`;
+          ctx.beginPath();
+          ctx.moveTo(cx + Math.cos(ang) * sphereR * 0.55, cy + Math.sin(ang) * sphereR * 0.55);
+          ctx.lineTo(cx + Math.cos(ang) * rLen, cy + Math.sin(ang) * rLen);
+          ctx.stroke();
+        }
+      }
 
       // 4 tilted 3D orbital rings
       const drawRing = (r, tx, ty, sz, rgb, width, dashed) => {

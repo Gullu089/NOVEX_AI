@@ -52,6 +52,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.NovexVoiceState
 import com.example.ui.theme.JetBrainsMonoFontFamily
+import com.example.ui.theme.NovexBlue
 import com.example.ui.theme.NovexCyan
 import com.example.ui.theme.NovexCyanBright
 import com.example.ui.theme.NovexCyanDeep
@@ -196,23 +197,33 @@ fun NovexReactorCore(
     audioLevel: Float,
     codeBlackActive: Boolean,
     palette: HudPalette,
+    reducedMotion: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     val visualState = resolveCoreVisualState(poweredOn, voiceState, codeBlackActive)
 
-    val transition = rememberInfiniteTransition(label = "holoCore")
-    val phase by transition.animateFloat(
-        initialValue = 0f,
-        targetValue = (2.0 * PI).toFloat(),
-        animationSpec = infiniteRepeatable(tween(18000, easing = LinearEasing), RepeatMode.Restart),
-        label = "phase"
-    )
-    val fastPulse by transition.animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(tween(900, easing = LinearEasing), RepeatMode.Reverse),
-        label = "fastPulse"
-    )
+    val phase: Float
+    val fastPulse: Float
+    if (reducedMotion) {
+        phase = 0.4f
+        fastPulse = 0.5f
+    } else {
+        val transition = rememberInfiniteTransition(label = "holoCore")
+        val animatedPhase by transition.animateFloat(
+            initialValue = 0f,
+            targetValue = (2.0 * PI).toFloat(),
+            animationSpec = infiniteRepeatable(tween(18000, easing = LinearEasing), RepeatMode.Restart),
+            label = "phase"
+        )
+        val animatedPulse by transition.animateFloat(
+            initialValue = 0f,
+            targetValue = 1f,
+            animationSpec = infiniteRepeatable(tween(900, easing = LinearEasing), RepeatMode.Reverse),
+            label = "fastPulse"
+        )
+        phase = animatedPhase
+        fastPulse = animatedPulse
+    }
 
     val speedMul = when (visualState) {
         CoreVisualState.THINKING -> 2.8f
@@ -283,14 +294,14 @@ fun NovexReactorCore(
             if (maxR <= 6f) return@Canvas
 
             val liveAmp = when (visualState) {
-                CoreVisualState.SPEAKING -> (0.35f + audioLevel * 0.65f) * (0.65f + fastPulse * 0.35f)
-                CoreVisualState.LISTENING -> audioLevel.coerceIn(0.08f, 1f)
-                CoreVisualState.THINKING -> 0.28f + fastPulse * 0.22f
-                CoreVisualState.IDLE -> 0.08f + fastPulse * 0.06f
+                CoreVisualState.SPEAKING -> audioLevel.coerceIn(0f, 1f)
+                CoreVisualState.LISTENING -> audioLevel.coerceIn(0f, 1f)
+                CoreVisualState.THINKING -> if (reducedMotion) 0.25f else 0.24f + fastPulse * 0.22f
+                CoreVisualState.IDLE -> if (reducedMotion) 0.05f else 0.06f + fastPulse * 0.06f
                 CoreVisualState.OFFLINE -> 0f
             }
 
-            val sphereR = maxR * (0.50f + liveAmp * 0.09f)
+            val sphereR = maxR * (0.50f + liveAmp * 0.11f)
             val fov = maxR * 3.1f
             val t = phase * speedMul
 
@@ -300,21 +311,44 @@ fun NovexReactorCore(
                 return Offset(cx + p.x * scale, cy + p.y * scale) to scale
             }
 
-            // 1. Deep volumetric halo bloom (layered cyan + purple)
-            val haloAlpha = if (visualState == CoreVisualState.OFFLINE) 0.14f else (0.28f + liveAmp * 0.24f)
+            // 1. Deep volumetric halo bloom (layered cyan + electric blue + purple)
+            val haloAlpha = if (visualState == CoreVisualState.OFFLINE) 0.14f else (0.28f + liveAmp * 0.26f)
             drawCircle(
                 brush = Brush.radialGradient(
                     colors = listOf(
                         primaryColor.copy(alpha = haloAlpha),
-                        secondaryColor.copy(alpha = haloAlpha * 0.42f),
+                        NovexBlue.copy(alpha = if (visualState == CoreVisualState.OFFLINE) 0.05f else haloAlpha * 0.48f),
+                        secondaryColor.copy(alpha = haloAlpha * 0.36f),
                         Color.Transparent
                     ),
                     center = center,
-                    radius = maxR * 1.18f
+                    radius = maxR * 1.24f
                 ),
-                radius = maxR * 1.18f,
+                radius = maxR * 1.24f,
                 center = center
             )
+
+            // 1b. Subtle animated radial light rays emanating behind the sphere
+            if (visualState != CoreVisualState.OFFLINE) {
+                val bgRays = 18
+                val rayLen = maxR * (0.95f + liveAmp * 0.18f)
+                for (i in 0 until bgRays) {
+                    val ang = (i * 2.0 * PI / bgRays) + t * 0.09
+                    val rayAlpha = (0.045f + liveAmp * 0.08f) * (if (i % 2 == 0) 1f else 0.55f)
+                    val rayColor = when {
+                        i % 3 == 0 -> secondaryColor
+                        i % 2 == 0 -> primaryColor
+                        else -> NovexBlue
+                    }
+                    drawLine(
+                        color = rayColor.copy(alpha = rayAlpha),
+                        start = Offset(cx + (cos(ang) * sphereR * 0.55f).toFloat(), cy + (sin(ang) * sphereR * 0.55f).toFloat()),
+                        end = Offset(cx + (cos(ang) * rayLen).toFloat(), cy + (sin(ang) * rayLen).toFloat()),
+                        strokeWidth = 2.6f,
+                        cap = StrokeCap.Round
+                    )
+                }
+            }
 
             // 2. Subtle outer holographic calibration ring with degree ticks
             val outerR = maxR * 0.99f

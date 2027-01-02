@@ -37,11 +37,13 @@ class MainActivity : ComponentActivity() {
     private var pendingPowerOnAfterPerm = false
     private var pendingWeatherAfterPerm = false
     private var toastState by mutableStateOf<String?>(null)
+    private var micPermissionGranted by mutableStateOf(false)
 
     private val permissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
     ) { results ->
         val micGranted = results[Manifest.permission.RECORD_AUDIO] == true || hasMicPermission()
+        micPermissionGranted = micGranted
         val locGranted = results[Manifest.permission.ACCESS_COARSE_LOCATION] == true ||
             results[Manifest.permission.ACCESS_FINE_LOCATION] == true ||
             controller.weatherClient.hasLocationPermission()
@@ -75,6 +77,7 @@ class MainActivity : ComponentActivity() {
         }
 
         controller = (application as NovexApplication).container.controller
+        micPermissionGranted = hasMicPermission()
 
         if (controller.weatherClient.hasLocationPermission()) {
             controller.refreshWeatherNow()
@@ -94,6 +97,7 @@ class MainActivity : ComponentActivity() {
                 NovexHudScreen(
                     state = state,
                     prefs = controller.prefs,
+                    micPermissionGranted = micPermissionGranted,
                     toastMessage = toastState,
                     onTogglePower = {
                         if (controller.stateFlow.value.poweredOn) {
@@ -118,15 +122,20 @@ class MainActivity : ComponentActivity() {
                         }
                         prefs.languageMode = lang
                     },
-                    onSaveVoice = { deepness, bass, speed, volume, cinematicFx, sensitivity ->
+                    onSaveVoice = { profile, pitchOffset, deepness, bass, speed, volume, cinematicFx, sensitivity ->
                         val prefs = controller.prefs
+                        prefs.voiceProfile = profile
+                        prefs.voicePitchOffset = pitchOffset
                         prefs.voiceDeepness = deepness
                         prefs.voiceBass = bass
                         prefs.speechSpeed = speed
                         prefs.voiceVolume = volume
                         prefs.cinematicFxEnabled = cinematicFx
                         prefs.voiceSensitivity = sensitivity
+                        controller.setVoiceProfile(profile)
                     },
+                    onSelectVoiceProfile = { profile -> controller.setVoiceProfile(profile) },
+                    onPreviewVoice = { profile, lang -> controller.previewVoice(profile, lang) },
                     onStopVoice = { controller.stopSpeech() },
                     onTestVoice = { lang -> controller.testVoice(lang) },
                     onAddMemory = { cat, content -> controller.addManualMemory(cat, content) },
@@ -157,6 +166,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        micPermissionGranted = hasMicPermission()
         if (controller.weatherClient.hasLocationPermission() && !controller.stateFlow.value.weather.available) {
             controller.refreshWeatherNow()
         }

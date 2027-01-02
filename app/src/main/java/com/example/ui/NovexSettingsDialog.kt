@@ -59,10 +59,9 @@ import java.util.Locale
 
 enum class SettingsTab(val label: String, val title: String) {
     BRAIN("AI BRAIN", "AI BRAIN CONFIG"),
-    VOICE("VOICE", "VOICE SUBSYSTEM"),
-    MEMORY("MEMORY", "MEMORY VAULT"),
+    VOICE("VOICE LAB", "VOICE LAB // PROFILES"),
     SYSTEM("SYSTEM", "SYSTEM TELEMETRY"),
-    SECURITY("SECURITY", "THEME & CODE BLACK")
+    CONFIG("CONFIG", "CONFIG & MEMORY")
 }
 
 @Composable
@@ -73,9 +72,10 @@ fun NovexSettingsConsole(
     palette: HudPalette,
     onClose: () -> Unit,
     onSaveBrain: (apiKey: String, model: String, endpoint: String, lang: String) -> Unit,
-    onSaveVoice: (deepness: Int, bass: Int, speed: Float, volume: Int, cinematicFx: Boolean, sensitivity: Int) -> Unit,
+    onSaveVoice: (profile: String, pitchOffset: Float, deepness: Int, bass: Int, speed: Float, volume: Int, cinematicFx: Boolean, sensitivity: Int) -> Unit,
+    onSelectVoiceProfile: (String) -> Unit,
+    onPreviewVoice: (profile: String, lang: String) -> Unit,
     onStopVoice: () -> Unit,
-    onTestVoice: (lang: String) -> Unit,
     onAddMemory: (category: String, content: String) -> Unit,
     onDeleteMemory: (id: Long) -> Unit,
     onClearMemories: () -> Unit,
@@ -95,7 +95,9 @@ fun NovexSettingsConsole(
     var orEndpoint by remember { mutableStateOf(prefs.openRouterEndpoint) }
     var langMode by remember { mutableStateOf(prefs.languageMode) }
 
-    // DOOM Cinematic Voice fields (zero paid APIs)
+    // Dual Voice Lab fields (ATLAS / NOVA — free local device TTS + optional DSP)
+    var voiceProfile by remember(state.activeVoiceProfile) { mutableStateOf(state.activeVoiceProfile) }
+    var pitchOffset by remember { mutableFloatStateOf(prefs.voicePitchOffset) }
     var deepness by remember { mutableIntStateOf(prefs.voiceDeepness) }
     var bass by remember { mutableIntStateOf(prefs.voiceBass) }
     var speed by remember { mutableFloatStateOf(prefs.speechSpeed) }
@@ -284,57 +286,87 @@ fun NovexSettingsConsole(
                     }
 
                     SettingsTab.VOICE -> {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(9.dp))
-                                .background(palette.primary.copy(alpha = 0.09f))
-                                .border(1.dp, palette.primary.copy(alpha = 0.34f), RoundedCornerShape(9.dp))
-                                .padding(10.dp),
-                            verticalArrangement = Arrangement.spacedBy(4.dp)
-                        ) {
-                            Text(
-                                text = "DOOM CINEMATIC VOICE CORE",
-                                color = palette.bright,
-                                fontFamily = JetBrainsMonoFontFamily,
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 10.sp,
-                                letterSpacing = 1.1.sp
+                        Text(
+                            text = "SELECT VOICE PROFILE (LOCAL FREE TTS)",
+                            color = palette.dim,
+                            fontFamily = JetBrainsMonoFontFamily,
+                            fontSize = 9.5.sp,
+                            letterSpacing = 1.sp
+                        )
+
+                        // Dual profile cards: ATLAS (deep male cinematic) & NOVA (natural female AI)
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            VoiceProfileCard(
+                                title = "ATLAS",
+                                subtitle = "Deep Male Cinematic",
+                                detail = "Deep pitch · calm delivery · commanding tone",
+                                voiceNote = state.atlasVoiceSummary,
+                                selected = voiceProfile == "atlas",
+                                accent = palette.primary,
+                                palette = palette,
+                                testTag = "voice_profile_atlas",
+                                modifier = Modifier.weight(1f),
+                                onSelect = {
+                                    voiceProfile = "atlas"
+                                    onSelectVoiceProfile("atlas")
+                                }
                             )
-                            Text(
-                                text = state.selectedVoiceSummary,
-                                color = palette.text,
-                                fontFamily = JetBrainsMonoFontFamily,
-                                fontSize = 10.sp
-                            )
-                            Text(
-                                text = "Local device TTS + DSP · No paid API required · English & नेपाली supported. Male-leaning selection is heuristic and not guaranteed.",
-                                color = palette.dim,
-                                fontSize = 10.5.sp
+                            VoiceProfileCard(
+                                title = "NOVA",
+                                subtitle = "Natural Female AI",
+                                detail = "Smooth pitch · clear diction · conversational",
+                                voiceNote = state.novaVoiceSummary,
+                                selected = voiceProfile == "nova",
+                                accent = palette.secondary,
+                                palette = palette,
+                                testTag = "voice_profile_nova",
+                                modifier = Modifier.weight(1f),
+                                onSelect = {
+                                    voiceProfile = "nova"
+                                    onSelectVoiceProfile("nova")
+                                }
                             )
                         }
 
+                        Text(
+                            text = "Voice gender detection relies on device TTS metadata and is not guaranteed. English & नेपाली supported with zero paid voice APIs.",
+                            color = palette.dim,
+                            fontSize = 10.sp
+                        )
+
                         LabeledSlider(
-                            label = "DEEPNESS (PITCH)",
-                            valueText = "$deepness%",
-                            value = deepness.toFloat(),
-                            range = 0f..100f,
-                            palette = palette
-                        ) { deepness = it.toInt() }
-                        LabeledSlider(
-                            label = "BASS (LOW-SHELF EQ)",
-                            valueText = "$bass%",
-                            value = bass.toFloat(),
-                            range = 0f..100f,
-                            palette = palette
-                        ) { bass = it.toInt() }
-                        LabeledSlider(
-                            label = "SPEED",
+                            label = "SPEECH SPEED",
                             valueText = String.format(Locale.US, "%.2fx", speed),
                             value = speed,
                             range = 0.65f..1.35f,
                             palette = palette
                         ) { speed = it }
+
+                        LabeledSlider(
+                            label = "PITCH OFFSET",
+                            valueText = String.format(Locale.US, "%+.2f", pitchOffset),
+                            value = pitchOffset,
+                            range = -0.25f..0.25f,
+                            palette = palette
+                        ) { pitchOffset = it }
+
+                        if (voiceProfile == "atlas") {
+                            LabeledSlider(
+                                label = "ATLAS DEEPNESS",
+                                valueText = "$deepness%",
+                                value = deepness.toFloat(),
+                                range = 0f..100f,
+                                palette = palette
+                            ) { deepness = it.toInt() }
+                            LabeledSlider(
+                                label = "ATLAS BASS (LOW-SHELF EQ)",
+                                valueText = "$bass%",
+                                value = bass.toFloat(),
+                                range = 0f..100f,
+                                palette = palette
+                            ) { bass = it.toInt() }
+                        }
+
                         LabeledSlider(
                             label = "VOLUME",
                             valueText = "$volume%",
@@ -344,7 +376,7 @@ fun NovexSettingsConsole(
                         ) { volume = it.toInt() }
 
                         ToggleSettingRow(
-                            title = "Cinematic DSP (EQ / Saturation / Comp / Reverb)",
+                            title = if (voiceProfile == "atlas") "Cinematic DSP (EQ / Sat / Comp / Reverb)" else "Clarity DSP (Light Comp & Warmth)",
                             checked = cinematicFx,
                             palette = palette
                         ) { cinematicFx = it }
@@ -360,10 +392,10 @@ fun NovexSettingsConsole(
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             Button(
                                 onClick = {
-                                    onSaveVoice(deepness, bass, speed, volume, cinematicFx, sensitivity)
-                                    onToast("DOOM voice profile saved.")
+                                    onSaveVoice(voiceProfile, pitchOffset, deepness, bass, speed, volume, cinematicFx, sensitivity)
+                                    onToast("${voiceProfile.uppercase(Locale.US)} voice profile saved.")
                                 },
-                                colors = ButtonDefaults.buttonColors(containerColor = palette.primary, contentColor = Color(0xFF140900)),
+                                colors = ButtonDefaults.buttonColors(containerColor = palette.primary, contentColor = Color(0xFF020814)),
                                 modifier = Modifier.weight(1f).height(48.dp).testTag("voice_save_button")
                             ) {
                                 Text("SAVE VOICE", fontFamily = JetBrainsMonoFontFamily, fontWeight = FontWeight.Bold, fontSize = 11.sp)
@@ -382,127 +414,62 @@ fun NovexSettingsConsole(
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             OutlinedButton(
                                 onClick = {
-                                    onSaveVoice(deepness, bass, speed, volume, cinematicFx, sensitivity)
-                                    onTestVoice("en")
+                                    onSaveVoice(voiceProfile, pitchOffset, deepness, bass, speed, volume, cinematicFx, sensitivity)
+                                    onPreviewVoice(voiceProfile, "en")
                                 },
                                 modifier = Modifier.weight(1f).height(48.dp).testTag("voice_test_en_button")
                             ) {
-                                Text("TEST EN", color = palette.bright, fontFamily = JetBrainsMonoFontFamily, fontSize = 11.sp)
+                                Text("PREVIEW EN", color = palette.bright, fontFamily = JetBrainsMonoFontFamily, fontSize = 10.5.sp)
                             }
                             OutlinedButton(
                                 onClick = {
-                                    onSaveVoice(deepness, bass, speed, volume, cinematicFx, sensitivity)
-                                    onTestVoice("ne")
+                                    onSaveVoice(voiceProfile, pitchOffset, deepness, bass, speed, volume, cinematicFx, sensitivity)
+                                    onPreviewVoice(voiceProfile, "ne")
                                 },
                                 modifier = Modifier.weight(1f).height(48.dp).testTag("voice_test_ne_button")
                             ) {
-                                Text("TEST नेपाली", color = palette.bright, fontFamily = JetBrainsMonoFontFamily, fontSize = 11.sp)
-                            }
-                        }
-                    }
-
-                    SettingsTab.MEMORY -> {
-                        OutlinedTextField(
-                            value = userName,
-                            onValueChange = {
-                                userName = it
-                                onSaveSystemFlags(it, memEnabled, weatherUnit, refreshMin, autoListen, wakeLock, hudTheme, cbSound)
-                            },
-                            label = { Text("Your Name") },
-                            singleLine = true,
-                            colors = fieldColors,
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                        ToggleSettingRow("Persistent Memory Injection", memEnabled, palette) {
-                            memEnabled = it
-                            onSaveSystemFlags(userName, it, weatherUnit, refreshMin, autoListen, wakeLock, hudTheme, cbSound)
-                        }
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                            OutlinedTextField(
-                                value = newMemory,
-                                onValueChange = { newMemory = it },
-                                label = { Text("Add Memory") },
-                                singleLine = true,
-                                colors = fieldColors,
-                                modifier = Modifier.weight(1f)
-                            )
-                            Button(
-                                onClick = {
-                                    if (newMemory.isNotBlank()) {
-                                        onAddMemory("project", newMemory)
-                                        newMemory = ""
-                                        onToast("Memory saved.")
-                                    }
-                                },
-                                colors = ButtonDefaults.buttonColors(containerColor = palette.primary, contentColor = Color(0xFF140900)),
-                                modifier = Modifier.height(50.dp)
-                            ) {
-                                Text("ADD", fontFamily = JetBrainsMonoFontFamily, fontWeight = FontWeight.Bold)
-                            }
-                        }
-
-                        if (state.memories.isEmpty()) {
-                            Text(
-                                "No saved memories yet. Say \"Remember that…\" or add one above.",
-                                color = palette.dim,
-                                fontSize = 12.sp
-                            )
-                        } else {
-                            state.memories.forEach { mem ->
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .clip(RoundedCornerShape(8.dp))
-                                        .background(palette.primary.copy(alpha = 0.06f))
-                                        .border(1.dp, palette.primary.copy(alpha = 0.24f), RoundedCornerShape(8.dp))
-                                        .padding(horizontal = 10.dp, vertical = 8.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Column(Modifier.weight(1f)) {
-                                        Text(mem.category.uppercase(), color = palette.primary, fontFamily = JetBrainsMonoFontFamily, fontSize = 9.sp)
-                                        Text(mem.content, color = palette.text, fontSize = 12.sp)
-                                    }
-                                    IconButton(onClick = { onDeleteMemory(mem.id) }) {
-                                        Icon(Icons.Rounded.Delete, contentDescription = "Delete memory", tint = Color(0xFFFF7A7A), modifier = Modifier.size(19.dp))
-                                    }
-                                }
-                            }
-                        }
-
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            OutlinedButton(
-                                onClick = {
-                                    onClearConversation()
-                                    onToast("Conversation log cleared.")
-                                },
-                                modifier = Modifier.weight(1f).height(46.dp)
-                            ) {
-                                Text("CLEAR LOG", color = palette.bright, fontFamily = JetBrainsMonoFontFamily, fontSize = 10.sp)
-                            }
-                            Button(
-                                onClick = {
-                                    onClearMemories()
-                                    onToast("All memories cleared.")
-                                },
-                                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF4A0A0A), contentColor = Color(0xFFFF9C9C)),
-                                modifier = Modifier.weight(1f).height(46.dp)
-                            ) {
-                                Text("CLEAR MEMORIES", fontFamily = JetBrainsMonoFontFamily, fontSize = 10.sp)
+                                Text("PREVIEW नेपाली", color = palette.bright, fontFamily = JetBrainsMonoFontFamily, fontSize = 10.5.sp)
                             }
                         }
                     }
 
                     SettingsTab.SYSTEM -> {
                         val t = state.telemetry
+                        val cpuText = when {
+                            t == null -> "Unavailable"
+                            t.cpuPercent >= 0 -> "${t.cpuPercent}% (${t.cpuCores} cores)"
+                            t.cpuSource == "calibrating" -> "Calibrating…"
+                            else -> "Unavailable"
+                        }
+                        val ramText = when {
+                            t == null || t.ramPercent < 0 || t.ramTotalMb <= 0 -> "Unavailable"
+                            else -> "${t.ramUsedMb} / ${t.ramTotalMb} MB (${t.ramPercent}%)"
+                        }
+                        val batteryText = when {
+                            t == null || t.batteryPercent < 0 -> "Unavailable"
+                            t.batteryTempC >= 0f -> "${t.batteryPercent}% · ${String.format(Locale.US, "%.1f°C", t.batteryTempC)}"
+                            else -> "${t.batteryPercent}%"
+                        }
+                        val storageText = if (t == null || t.storageTotalGb <= 0f) {
+                            "Unavailable"
+                        } else {
+                            "${t.storageUsedGb} / ${t.storageTotalGb} GB"
+                        }
                         val stats = listOf(
-                            "DEVICE" to (t?.deviceModel ?: "Android"),
-                            "OS" to (t?.androidVersion ?: "-"),
-                            "CPU" to "${t?.cpuPercent ?: 0}% (${t?.cpuCores ?: 0} cores)",
-                            "RAM" to "${t?.ramUsedMb ?: 0} / ${t?.ramTotalMb ?: 0} MB",
-                            "BATTERY" to "${t?.batteryPercent ?: 0}% · ${String.format(Locale.US, "%.1f°C", t?.batteryTempC ?: 0f)}",
-                            "STORAGE" to "${t?.storageUsedGb ?: 0f} / ${t?.storageTotalGb ?: 0f} GB",
+                            "DEVICE" to (t?.deviceModel?.ifBlank { "Unavailable" } ?: "Unavailable"),
+                            "OS" to (t?.androidVersion?.ifBlank { "Unavailable" } ?: "Unavailable"),
+                            "CPU" to cpuText,
+                            "RAM" to ramText,
+                            "BATTERY" to batteryText,
+                            "STORAGE" to storageText,
+                            "NETWORK" to (t?.networkType ?: "OFFLINE"),
                             "SERVICE" to if (state.serviceRunning) "ACTIVE (FGS)" else "STOPPED",
-                            "BATTERY OPT" to if (t?.ignoringBatteryOptimizations == true) "EXEMPT" else "RESTRICTED"
+                            "BATTERY OPT" to when {
+                                t == null -> "Unavailable"
+                                t.ignoringBatteryOptimizations -> "EXEMPT"
+                                else -> "RESTRICTED"
+                            },
+                            "LOCATION" to if (state.weather.available) state.weather.locationLabel else "Unavailable"
                         )
                         stats.chunked(2).forEach { pair ->
                             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -516,7 +483,7 @@ fun NovexSettingsConsole(
                                             .padding(8.dp)
                                     ) {
                                         Text(k, color = palette.dim, fontFamily = JetBrainsMonoFontFamily, fontSize = 8.5.sp)
-                                        Text(v, color = palette.bright, fontFamily = JetBrainsMonoFontFamily, fontSize = 11.sp, maxLines = 1)
+                                        Text(v, color = palette.bright, fontFamily = JetBrainsMonoFontFamily, fontSize = 10.5.sp, maxLines = 1)
                                     }
                                 }
                             }
@@ -552,19 +519,19 @@ fun NovexSettingsConsole(
                             onSaveSystemFlags(userName, memEnabled, weatherUnit, refreshMin, autoListen, it, hudTheme, cbSound)
                         }
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            OutlinedButton(onClick = onRequestPermissions, modifier = Modifier.weight(1f).height(46.dp)) {
+                            OutlinedButton(onClick = onRequestPermissions, modifier = Modifier.weight(1f).height(48.dp)) {
                                 Text("PERMISSIONS", color = palette.bright, fontFamily = JetBrainsMonoFontFamily, fontSize = 10.sp)
                             }
-                            OutlinedButton(onClick = onOpenBatteryOpt, modifier = Modifier.weight(1f).height(46.dp)) {
+                            OutlinedButton(onClick = onOpenBatteryOpt, modifier = Modifier.weight(1f).height(48.dp)) {
                                 Text("BATTERY OPT", color = palette.bright, fontFamily = JetBrainsMonoFontFamily, fontSize = 10.sp)
                             }
                         }
-                        OutlinedButton(onClick = onOpenNotifSettings, modifier = Modifier.fillMaxWidth().height(46.dp)) {
+                        OutlinedButton(onClick = onOpenNotifSettings, modifier = Modifier.fillMaxWidth().height(48.dp)) {
                             Text("NOTIFICATION SETTINGS", color = palette.bright, fontFamily = JetBrainsMonoFontFamily, fontSize = 10.sp)
                         }
                     }
 
-                    SettingsTab.SECURITY -> {
+                    SettingsTab.CONFIG -> {
                         Text("HUD THEME", color = palette.dim, fontFamily = JetBrainsMonoFontFamily, fontSize = 9.5.sp)
                         OptionChipRow(
                             options = listOf(
@@ -579,6 +546,97 @@ fun NovexSettingsConsole(
                                 onSaveSystemFlags(userName, memEnabled, weatherUnit, refreshMin, autoListen, wakeLock, it, cbSound)
                             }
                         )
+
+                        Text("MEMORY VAULT", color = palette.dim, fontFamily = JetBrainsMonoFontFamily, fontSize = 9.5.sp)
+                        OutlinedTextField(
+                            value = userName,
+                            onValueChange = {
+                                userName = it
+                                onSaveSystemFlags(it, memEnabled, weatherUnit, refreshMin, autoListen, wakeLock, hudTheme, cbSound)
+                            },
+                            label = { Text("Your Name") },
+                            singleLine = true,
+                            colors = fieldColors,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        ToggleSettingRow("Persistent Memory Injection", memEnabled, palette) {
+                            memEnabled = it
+                            onSaveSystemFlags(userName, it, weatherUnit, refreshMin, autoListen, wakeLock, hudTheme, cbSound)
+                        }
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                            OutlinedTextField(
+                                value = newMemory,
+                                onValueChange = { newMemory = it },
+                                label = { Text("Add Memory") },
+                                singleLine = true,
+                                colors = fieldColors,
+                                modifier = Modifier.weight(1f)
+                            )
+                            Button(
+                                onClick = {
+                                    if (newMemory.isNotBlank()) {
+                                        onAddMemory("project", newMemory)
+                                        newMemory = ""
+                                        onToast("Memory saved.")
+                                    }
+                                },
+                                colors = ButtonDefaults.buttonColors(containerColor = palette.primary, contentColor = Color(0xFF020814)),
+                                modifier = Modifier.height(50.dp)
+                            ) {
+                                Text("ADD", fontFamily = JetBrainsMonoFontFamily, fontWeight = FontWeight.Bold)
+                            }
+                        }
+
+                        if (state.memories.isEmpty()) {
+                            Text(
+                                "No saved memories yet. Say \"Remember that…\" or add one above.",
+                                color = palette.dim,
+                                fontSize = 11.5.sp
+                            )
+                        } else {
+                            state.memories.forEach { mem ->
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .background(palette.primary.copy(alpha = 0.06f))
+                                        .border(1.dp, palette.primary.copy(alpha = 0.24f), RoundedCornerShape(8.dp))
+                                        .padding(horizontal = 10.dp, vertical = 6.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column(Modifier.weight(1f)) {
+                                        Text(mem.category.uppercase(Locale.US), color = palette.primary, fontFamily = JetBrainsMonoFontFamily, fontSize = 9.sp)
+                                        Text(mem.content, color = palette.text, fontSize = 12.sp)
+                                    }
+                                    IconButton(onClick = { onDeleteMemory(mem.id) }) {
+                                        Icon(Icons.Rounded.Delete, contentDescription = "Delete memory", tint = Color(0xFFFF7A7A), modifier = Modifier.size(19.dp))
+                                    }
+                                }
+                            }
+                        }
+
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OutlinedButton(
+                                onClick = {
+                                    onClearConversation()
+                                    onToast("Conversation log cleared.")
+                                },
+                                modifier = Modifier.weight(1f).height(48.dp)
+                            ) {
+                                Text("CLEAR LOG", color = palette.bright, fontFamily = JetBrainsMonoFontFamily, fontSize = 10.sp)
+                            }
+                            Button(
+                                onClick = {
+                                    onClearMemories()
+                                    onToast("All memories cleared.")
+                                },
+                                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF4A0A0A), contentColor = Color(0xFFFF9C9C)),
+                                modifier = Modifier.weight(1f).height(48.dp)
+                            ) {
+                                Text("CLEAR MEMORIES", fontFamily = JetBrainsMonoFontFamily, fontSize = 10.sp)
+                            }
+                        }
+
                         ToggleSettingRow("Code Black Warning Sound", cbSound, palette) {
                             cbSound = it
                             onSaveSystemFlags(userName, memEnabled, weatherUnit, refreshMin, autoListen, wakeLock, hudTheme, it)
@@ -596,10 +654,10 @@ fun NovexSettingsConsole(
                             Text(
                                 "Visual demonstration mode. Say \"NOVEX ACTIVATE CODE BLACK\" or use the trigger below. Tap the top-right corner exactly 4 times within 3 seconds to deactivate.",
                                 color = Color(0xFFFFD8D8),
-                                fontSize = 12.sp
+                                fontSize = 11.5.sp
                             )
                         }
-                        Spacer(modifier = Modifier.height(4.dp))
+                        Spacer(modifier = Modifier.height(2.dp))
                         Button(
                             onClick = {
                                 onClose()
@@ -614,6 +672,62 @@ fun NovexSettingsConsole(
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun VoiceProfileCard(
+    title: String,
+    subtitle: String,
+    detail: String,
+    voiceNote: String,
+    selected: Boolean,
+    accent: Color,
+    palette: HudPalette,
+    testTag: String,
+    modifier: Modifier = Modifier,
+    onSelect: () -> Unit
+) {
+    Column(
+        modifier = modifier
+            .clip(RoundedCornerShape(10.dp))
+            .background(if (selected) accent.copy(alpha = 0.16f) else Color(0xFF091122))
+            .border(
+                width = if (selected) 1.5.dp else 1.dp,
+                color = if (selected) accent else palette.primary.copy(alpha = 0.24f),
+                shape = RoundedCornerShape(10.dp)
+            )
+            .clickable(onClick = onSelect)
+            .padding(10.dp)
+            .testTag(testTag),
+        verticalArrangement = Arrangement.spacedBy(3.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = title,
+                color = if (selected) Color.White else palette.bright,
+                fontFamily = OrbitronFontFamily,
+                fontWeight = FontWeight.Bold,
+                fontSize = 13.sp,
+                letterSpacing = 1.4.sp
+            )
+            if (selected) {
+                Text(
+                    text = "ACTIVE",
+                    color = accent,
+                    fontFamily = JetBrainsMonoFontFamily,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 7.5.sp
+                )
+            }
+        }
+        Text(subtitle, color = accent, fontFamily = JetBrainsMonoFontFamily, fontSize = 9.sp, fontWeight = FontWeight.Bold)
+        Text(detail, color = palette.dim, fontSize = 9.5.sp, lineHeight = 12.sp)
+        Text(voiceNote, color = palette.text.copy(alpha = 0.85f), fontFamily = JetBrainsMonoFontFamily, fontSize = 8.sp, lineHeight = 11.sp)
     }
 }
 

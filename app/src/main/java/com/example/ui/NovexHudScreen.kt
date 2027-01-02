@@ -75,6 +75,9 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
+import android.provider.Settings
+import androidx.compose.material.icons.rounded.DeleteSweep
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -87,6 +90,8 @@ import com.example.NovexVoiceState
 import com.example.data.SecurePreferences
 import com.example.ui.theme.JetBrainsMonoFontFamily
 import com.example.ui.theme.NovexBlack
+import com.example.ui.theme.NovexBlue
+import com.example.ui.theme.NovexNavy
 import com.example.ui.theme.NovexOfflineRed
 import com.example.ui.theme.NovexPurpleBright
 import com.example.ui.theme.OrbitronFontFamily
@@ -104,13 +109,16 @@ import kotlin.math.sin
 fun NovexHudScreen(
     state: NovexRuntimeState,
     prefs: SecurePreferences,
+    micPermissionGranted: Boolean,
     toastMessage: String?,
     onTogglePower: () -> Unit,
     onSendMessage: (String) -> Unit,
     onRefreshWeather: () -> Unit,
     onOpenMaps: () -> Unit,
     onSaveBrain: (apiKey: String, model: String, endpoint: String, lang: String) -> Unit,
-    onSaveVoice: (deepness: Int, bass: Int, speed: Float, volume: Int, cinematicFx: Boolean, sensitivity: Int) -> Unit,
+    onSaveVoice: (profile: String, pitchOffset: Float, deepness: Int, bass: Int, speed: Float, volume: Int, cinematicFx: Boolean, sensitivity: Int) -> Unit,
+    onSelectVoiceProfile: (String) -> Unit,
+    onPreviewVoice: (profile: String, lang: String) -> Unit,
     onStopVoice: () -> Unit,
     onTestVoice: (lang: String) -> Unit,
     onAddMemory: (category: String, content: String) -> Unit,
@@ -125,6 +133,13 @@ fun NovexHudScreen(
     onCodeBlackCornerTap: () -> Unit,
     onToast: (String) -> Unit
 ) {
+    val context = LocalContext.current
+    val reducedMotion = remember {
+        runCatching {
+            Settings.Global.getFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f
+        }.getOrDefault(false)
+    }
+
     var themeKey by remember { mutableStateOf(prefs.hudTheme) }
     val palette = remember(themeKey) { paletteForTheme(themeKey) }
     val visualState = resolveCoreVisualState(state.poweredOn, state.voiceState, state.codeBlackActive)
@@ -135,15 +150,19 @@ fun NovexHudScreen(
     var clockText by remember { mutableStateOf("00:00:00") }
     var dateText by remember { mutableStateOf("") }
 
-    // Live scrolling history for futuristic CPU & RAM sparkline charts
-    val cpuHistory = remember { mutableStateListOf(12f, 18f, 16f, 22f, 19f, 17f) }
-    val ramHistory = remember { mutableStateListOf(42f, 44f, 45f, 43f, 46f, 45f) }
+    // Live scrolling history strictly from real device readings (zero fake seed values)
+    val cpuHistory = remember { mutableStateListOf<Float>() }
+    val ramHistory = remember { mutableStateListOf<Float>() }
     LaunchedEffect(state.telemetry) {
         state.telemetry?.let { t ->
-            cpuHistory.add(t.cpuPercent.toFloat().coerceIn(0f, 100f))
-            if (cpuHistory.size > 20) cpuHistory.removeAt(0)
-            ramHistory.add(t.ramPercent.toFloat().coerceIn(0f, 100f))
-            if (ramHistory.size > 20) ramHistory.removeAt(0)
+            if (t.cpuPercent >= 0) {
+                cpuHistory.add(t.cpuPercent.toFloat().coerceIn(0f, 100f))
+                if (cpuHistory.size > 20) cpuHistory.removeAt(0)
+            }
+            if (t.ramPercent >= 0) {
+                ramHistory.add(t.ramPercent.toFloat().coerceIn(0f, 100f))
+                if (ramHistory.size > 20) ramHistory.removeAt(0)
+            }
         }
     }
 
@@ -176,22 +195,31 @@ fun NovexHudScreen(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(NovexBlack)
+            .background(
+                Brush.verticalGradient(listOf(NovexNavy, NovexBlack, NovexNavy))
+            )
     ) {
-        // Atmospheric cyan/purple command-center grid background
+        // Atmospheric midnight-navy cyan/blue/purple command-center grid background
         Canvas(modifier = Modifier.fillMaxSize()) {
             // Dual ambient radial glow
             drawRect(
                 brush = Brush.radialGradient(
-                    colors = listOf(palette.primary.copy(alpha = 0.14f), Color.Transparent),
+                    colors = listOf(palette.primary.copy(alpha = 0.13f), Color.Transparent),
                     center = Offset(size.width * 0.42f, size.height * 0.46f),
                     radius = size.maxDimension * 0.56f
                 )
             )
             drawRect(
                 brush = Brush.radialGradient(
+                    colors = listOf(NovexBlue.copy(alpha = 0.10f), Color.Transparent),
+                    center = Offset(size.width * 0.25f, size.height * 0.22f),
+                    radius = size.maxDimension * 0.44f
+                )
+            )
+            drawRect(
+                brush = Brush.radialGradient(
                     colors = listOf(palette.secondary.copy(alpha = 0.13f), Color.Transparent),
-                    center = Offset(size.width * 0.68f, size.height * 0.34f),
+                    center = Offset(size.width * 0.72f, size.height * 0.34f),
                     radius = size.maxDimension * 0.48f
                 )
             )
@@ -282,33 +310,80 @@ fun NovexHudScreen(
                     }
                 }
 
-                // Battery & Connection telemetry chips
+                // Mic, Battery (real-only), Connection & Settings button
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    horizontalArrangement = Arrangement.spacedBy(5.dp)
                 ) {
+                    val micActive = state.poweredOn && state.voiceState == NovexVoiceState.LISTENING
+                    val micLabel = when {
+                        !micPermissionGranted -> "NO MIC"
+                        micActive -> "MIC ON"
+                        else -> "READY"
+                    }
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(2.dp),
                         modifier = Modifier
                             .clip(RoundedCornerShape(6.dp))
-                            .background(Color(0x2200F0FF))
-                            .border(1.dp, palette.primary.copy(alpha = 0.25f), RoundedCornerShape(6.dp))
+                            .background(
+                                when {
+                                    !micPermissionGranted -> Color(0x33D62839)
+                                    micActive -> Color(0x2800F0FF)
+                                    else -> Color(0x182979FF)
+                                }
+                            )
+                            .border(
+                                1.dp,
+                                when {
+                                    !micPermissionGranted -> NovexOfflineRed.copy(alpha = 0.55f)
+                                    micActive -> palette.primary.copy(alpha = 0.65f)
+                                    else -> NovexBlue.copy(alpha = 0.35f)
+                                },
+                                RoundedCornerShape(6.dp)
+                            )
                             .padding(horizontal = 5.dp, vertical = 2.dp)
                     ) {
                         Icon(
-                            imageVector = if (t?.isCharging == true) Icons.Rounded.BatteryChargingFull else Icons.Rounded.BatteryStd,
-                            contentDescription = "Battery status",
-                            tint = palette.bright,
-                            modifier = Modifier.size(12.dp)
+                            imageVector = if (micPermissionGranted) Icons.Rounded.Mic else Icons.Rounded.MicOff,
+                            contentDescription = "Microphone status",
+                            tint = if (!micPermissionGranted) Color(0xFFFF8F9B) else if (micActive) palette.bright else palette.dim,
+                            modifier = Modifier.size(11.dp)
                         )
                         Text(
-                            text = "${t?.batteryPercent ?: 0}%",
-                            color = palette.bright,
+                            text = micLabel,
+                            color = if (!micPermissionGranted) Color(0xFFFF8F9B) else if (micActive) palette.bright else palette.dim,
                             fontFamily = JetBrainsMonoFontFamily,
-                            fontSize = 8.5.sp
+                            fontSize = 7.5.sp
                         )
                     }
+
+                    // Show battery percentage ONLY if actual device data is available
+                    if (t != null && t.batteryPercent >= 0) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(2.dp),
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(6.dp))
+                                .background(Color(0x2200F0FF))
+                                .border(1.dp, palette.primary.copy(alpha = 0.25f), RoundedCornerShape(6.dp))
+                                .padding(horizontal = 5.dp, vertical = 2.dp)
+                        ) {
+                            Icon(
+                                imageVector = if (t.isCharging) Icons.Rounded.BatteryChargingFull else Icons.Rounded.BatteryStd,
+                                contentDescription = "Battery status",
+                                tint = palette.bright,
+                                modifier = Modifier.size(11.dp)
+                            )
+                            Text(
+                                text = "${t.batteryPercent}%",
+                                color = palette.bright,
+                                fontFamily = JetBrainsMonoFontFamily,
+                                fontSize = 8.sp
+                            )
+                        }
+                    }
+
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(2.dp),
@@ -326,19 +401,31 @@ fun NovexHudScreen(
                             imageVector = if (isOnline) Icons.Rounded.Wifi else Icons.Rounded.WifiOff,
                             contentDescription = "Connection status",
                             tint = if (isOnline) NovexPurpleBright else Color(0xFFFF8F9B),
-                            modifier = Modifier.size(12.dp)
+                            modifier = Modifier.size(11.dp)
                         )
                         Text(
-                            text = t?.networkType ?: "OFF",
+                            text = t?.networkType ?: "OFFLINE",
                             color = if (isOnline) NovexPurpleBright else Color(0xFFFF8F9B),
                             fontFamily = JetBrainsMonoFontFamily,
-                            fontSize = 8.sp
+                            fontSize = 7.5.sp
+                        )
+                    }
+
+                    IconButton(
+                        onClick = { activeSettingsTab = SettingsTab.CONFIG },
+                        modifier = Modifier.testTag("top_bar_settings_icon")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Settings,
+                            contentDescription = "Open settings",
+                            tint = palette.bright,
+                            modifier = Modifier.size(20.dp)
                         )
                     }
                 }
             }
 
-            // Quick Top Action Bar (4 accessible 48dp buttons)
+            // 4 Interactive Navigation Sections (48dp touch targets)
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
@@ -346,25 +433,33 @@ fun NovexHudScreen(
                 CommandIconPill(Icons.Rounded.Psychology, "AI BRAIN", palette, "top_btn_brain", Modifier.weight(1f)) {
                     activeSettingsTab = SettingsTab.BRAIN
                 }
-                CommandIconPill(Icons.Rounded.GraphicEq, "VOICE", palette, "top_btn_voice", Modifier.weight(1f)) {
+                CommandIconPill(Icons.Rounded.GraphicEq, "VOICE LAB", palette, "top_btn_voice", Modifier.weight(1f)) {
                     activeSettingsTab = SettingsTab.VOICE
                 }
                 CommandIconPill(Icons.Rounded.Memory, "SYSTEM", palette, "top_btn_system", Modifier.weight(1f)) {
                     activeSettingsTab = SettingsTab.SYSTEM
                 }
                 CommandIconPill(Icons.Rounded.Settings, "CONFIG", palette, "top_btn_settings", Modifier.weight(1f)) {
-                    activeSettingsTab = SettingsTab.SECURITY
+                    activeSettingsTab = SettingsTab.CONFIG
                 }
             }
 
             // =================================================================
-            // LEFT & RIGHT FLOATING HOLOGRAPHIC HUD PANELS (Metrics & Clock)
+            // LEFT & RIGHT FLOATING HOLOGRAPHIC HUD PANELS (Real Metrics & Clock)
             // =================================================================
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                // LEFT PANEL: CPU / RAM sparkline charts & thermal readout
+                // LEFT PANEL: Real-only CPU / RAM sparkline charts & thermal readout
+                val cpuLabel = when {
+                    t == null -> "--"
+                    t.cpuPercent >= 0 -> "${t.cpuPercent}%"
+                    t.cpuSource == "calibrating" -> "CAL"
+                    else -> "N/A"
+                }
+                val ramLabel = if (t != null && t.ramPercent >= 0) "${t.ramPercent}%" else "N/A"
+                val tempLabel = if (t != null && t.batteryTempC >= 0f) String.format(Locale.US, "%.1f°C", t.batteryTempC) else "N/A"
                 Column(
                     modifier = Modifier
                         .weight(1f)
@@ -381,26 +476,26 @@ fun NovexHudScreen(
                     ) {
                         Text("SYS // METRICS", color = palette.dim, fontFamily = JetBrainsMonoFontFamily, fontSize = 8.sp, letterSpacing = 1.sp)
                         Text(
-                            text = String.format(Locale.US, "%.1f°C", t?.batteryTempC ?: 0f),
-                            color = palette.bright,
+                            text = tempLabel,
+                            color = if (tempLabel == "N/A") palette.dim else palette.bright,
                             fontFamily = JetBrainsMonoFontFamily,
                             fontSize = 8.sp
                         )
                     }
-                    SparklineMetricRow("CPU", "${t?.cpuPercent ?: 0}%", cpuHistory, palette.primary)
-                    SparklineMetricRow("RAM", "${t?.ramPercent ?: 0}%", ramHistory, palette.secondary)
+                    SparklineMetricRow("CPU", cpuLabel, cpuHistory, palette.primary)
+                    SparklineMetricRow("RAM", ramLabel, ramHistory, palette.secondary)
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
                         Text(
-                            text = if (state.serviceRunning) "CORE: FGS" else "CORE: IDLE",
-                            color = if (state.serviceRunning) palette.primary else palette.dim,
+                            text = "VOICE: ${state.activeVoiceProfile.uppercase(Locale.US)}",
+                            color = palette.primary,
                             fontFamily = JetBrainsMonoFontFamily,
                             fontSize = 7.5.sp
                         )
                         Text(
-                            text = "${t?.ramUsedMb ?: 0}MB",
+                            text = if (t != null && t.ramTotalMb > 0L) "${t.ramUsedMb}MB" else "UNAVAIL",
                             color = palette.dim,
                             fontFamily = JetBrainsMonoFontFamily,
                             fontSize = 7.5.sp
@@ -490,6 +585,7 @@ fun NovexHudScreen(
                     audioLevel = state.audioLevel,
                     codeBlackActive = state.codeBlackActive,
                     palette = palette,
+                    reducedMotion = reducedMotion,
                     modifier = Modifier.fillMaxSize()
                 )
 
@@ -549,6 +645,7 @@ fun NovexHudScreen(
                 visualState = visualState,
                 audioLevel = state.audioLevel,
                 palette = palette,
+                reducedMotion = reducedMotion,
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(28.dp)
@@ -596,6 +693,22 @@ fun NovexHudScreen(
                         ) {
                             Icon(Icons.Rounded.Stop, contentDescription = "Stop speech", tint = Color(0xFFFFA3AD), modifier = Modifier.size(13.dp))
                             Text("STOP", color = Color(0xFFFFCBD1), fontFamily = JetBrainsMonoFontFamily, fontWeight = FontWeight.Bold, fontSize = 8.5.sp)
+                        }
+                    }
+                    if (state.messages.isNotEmpty()) {
+                        IconButton(
+                            onClick = {
+                                onClearConversation()
+                                onToast("Conversation cleared.")
+                            },
+                            modifier = Modifier.testTag("clear_conversation_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.DeleteSweep,
+                                contentDescription = "Clear conversation",
+                                tint = palette.dim,
+                                modifier = Modifier.size(18.dp)
+                            )
                         }
                     }
                     Icon(
@@ -817,8 +930,9 @@ fun NovexHudScreen(
                 onClose = { activeSettingsTab = null },
                 onSaveBrain = onSaveBrain,
                 onSaveVoice = onSaveVoice,
+                onSelectVoiceProfile = onSelectVoiceProfile,
+                onPreviewVoice = onPreviewVoice,
                 onStopVoice = onStopVoice,
-                onTestVoice = onTestVoice,
                 onAddMemory = onAddMemory,
                 onDeleteMemory = onDeleteMemory,
                 onClearMemories = onClearMemories,
@@ -956,15 +1070,22 @@ private fun HoloAudioWaveform(
     visualState: CoreVisualState,
     audioLevel: Float,
     palette: HudPalette,
+    reducedMotion: Boolean = false,
     modifier: Modifier = Modifier
 ) {
-    val transition = rememberInfiniteTransition(label = "waveform")
-    val phase by transition.animateFloat(
-        initialValue = 0f,
-        targetValue = (2.0 * PI).toFloat(),
-        animationSpec = infiniteRepeatable(tween(1100, easing = LinearEasing), RepeatMode.Restart),
-        label = "wavePhase"
-    )
+    val phase: Float
+    if (reducedMotion) {
+        phase = 0f
+    } else {
+        val transition = rememberInfiniteTransition(label = "waveform")
+        val animPhase by transition.animateFloat(
+            initialValue = 0f,
+            targetValue = (2.0 * PI).toFloat(),
+            animationSpec = infiniteRepeatable(tween(1100, easing = LinearEasing), RepeatMode.Restart),
+            label = "wavePhase"
+        )
+        phase = animPhase
+    }
 
     Canvas(modifier = modifier) {
         val barCount = 34
@@ -979,10 +1100,10 @@ private fun HoloAudioWaveform(
             val env = centerFactor * centerFactor
             val wave = when (visualState) {
                 CoreVisualState.OFFLINE -> 0.08f
-                CoreVisualState.IDLE -> 0.14f + abs(sin(phase + i * 0.35)).toFloat() * 0.18f * env
-                CoreVisualState.LISTENING -> 0.16f + (0.28f + audioLevel * 0.72f) * abs(sin(phase * 1.4 + i * 0.55)).toFloat() * env
-                CoreVisualState.THINKING -> 0.22f + abs(sin(phase * 2.2 + i * 0.7)).toFloat() * 0.62f * env
-                CoreVisualState.SPEAKING -> 0.20f + (0.35f + audioLevel * 0.65f) * abs(sin(phase * 1.8 + i * 0.6)).toFloat() * env
+                CoreVisualState.IDLE -> if (reducedMotion) 0.14f else 0.14f + abs(sin(phase + i * 0.35)).toFloat() * 0.18f * env
+                CoreVisualState.LISTENING -> 0.12f + audioLevel.coerceIn(0f, 1f) * abs(sin(phase * 1.4 + i * 0.55)).toFloat() * env
+                CoreVisualState.THINKING -> if (reducedMotion) 0.28f else 0.22f + abs(sin(phase * 2.2 + i * 0.7)).toFloat() * 0.62f * env
+                CoreVisualState.SPEAKING -> 0.12f + audioLevel.coerceIn(0f, 1f) * abs(sin(phase * 1.8 + i * 0.6)).toFloat() * env
             }
             val barH = (wave * h * 0.92f).coerceAtLeast(2.5f)
             val frac = i / (barCount - 1f)

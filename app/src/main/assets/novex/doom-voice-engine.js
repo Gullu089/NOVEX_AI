@@ -18,13 +18,34 @@
 (function (global) {
   'use strict';
 
+  const STORAGE_KEY = 'novex_voice_profile_cfg_v2';
+
   const DEFAULT_CONFIG = Object.freeze({
-    deepness: 75,        // 0..100 (maps to pitch 1.05..0.58)
-    bass: 70,            // 0..100 (maps to low-shelf EQ 0..+11 dB)
+    profile: 'atlas',    // 'atlas' (deep male cinematic) | 'nova' (natural female AI)
+    pitchOffset: 0,      // -0.25..+0.25 fine pitch adjustment
+    deepness: 75,        // 0..100 (ATLAS deepness -> pitch 1.05..0.58)
+    bass: 70,            // 0..100 (ATLAS low-shelf EQ 0..+11 dB)
     speed: 0.92,         // 0.65..1.35 (utterance rate)
     volume: 0.92,        // 0.0..1.0 (utterance volume + master gain)
     cinematicFx: true    // Enables Web Audio API EQ/saturation/compression/reverb bus
   });
+
+  function loadStoredConfig() {
+    try {
+      if (typeof localStorage === 'undefined') return {};
+      const raw = localStorage.getItem(STORAGE_KEY);
+      return raw ? JSON.parse(raw) : {};
+    } catch (_err) {
+      return {};
+    }
+  }
+
+  function saveStoredConfig(cfg) {
+    try {
+      if (typeof localStorage === 'undefined') return;
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(cfg));
+    } catch (_err) {}
+  }
 
   const NEPALI_HINTS = new Set([
     'namaste', 'namaskar', 'kasto', 'cha', 'chha', 'chhu', 'sanchai',
@@ -182,10 +203,13 @@
     applySettings(cfg) {
       if (!this.initialized || !this.ctx) return;
       const now = this.ctx.currentTime;
-      const bassDb = cfg.cinematicFx ? (clamp(cfg.bass, 0, 100) / 100) * 11.0 : 0.0;
-      const clarityDb = cfg.cinematicFx ? 2.4 : 0.0;
-      const wet = cfg.cinematicFx ? 0.08 + (clamp(cfg.deepness, 0, 100) / 100) * 0.06 : 0.0;
-      const drive = cfg.cinematicFx ? 1.15 + (clamp(cfg.bass, 0, 100) / 100) * 0.95 : 0.25;
+      const isNova = cfg.profile === 'nova';
+      const effBass = isNova ? Math.min(24, clamp(cfg.bass, 0, 100) * 0.28) : clamp(cfg.bass, 0, 100);
+      const effDeep = isNova ? 18 : clamp(cfg.deepness, 0, 100);
+      const bassDb = cfg.cinematicFx ? (effBass / 100) * 11.0 : 0.0;
+      const clarityDb = cfg.cinematicFx ? (isNova ? 3.2 : 2.4) : 0.0;
+      const wet = cfg.cinematicFx ? (isNova ? 0.04 : 0.08 + (effDeep / 100) * 0.06) : 0.0;
+      const drive = cfg.cinematicFx ? (isNova ? 0.85 : 1.15 + (effBass / 100) * 0.95) : 0.25;
 
       try {
         this.lowShelf.gain.setTargetAtTime(bassDb, now, 0.03);
@@ -261,12 +285,16 @@
   class NovexDoomVoiceEngine {
     constructor(options) {
       this.opts = options || {};
-      this.config = Object.assign({}, DEFAULT_CONFIG, this.opts.initialConfig || {});
+      this.config = Object.assign({}, DEFAULT_CONFIG, loadStoredConfig(), this.opts.initialConfig || {});
       this.synth = (typeof global.speechSynthesis !== 'undefined') ? global.speechSynthesis : null;
       this.dsp = new DoomAudioProcessor();
       this.voices = [];
-      this.selectedEnglishVoice = null;
-      this.selectedNepaliVoice = null;
+      this.atlasEnglishVoice = null;
+      this.atlasNepaliVoice = null;
+      this.novaEnglishVoice = null;
+      this.novaNepaliVoice = null;
+      this.atlasNote = 'Detecting browser voices…';
+      this.novaNote = 'Detecting browser voices…';
       this.selectionNote = 'Voices not loaded yet';
       this.isSpeaking = false;
       this.onStateChange = typeof this.opts.onStateChange === 'function' ? this.opts.onStateChange : () => {};
@@ -276,6 +304,8 @@
 
     _initVoices() {
       if (!this.synth) {
+        this.atlasNote = 'Unavailable — SpeechSynthesis not supported';
+        this.novaNote = 'Unavailable — SpeechSynthesis not supported';
         this.selectionNote = 'Browser SpeechSynthesis unavailable';
         return;
       }
@@ -294,7 +324,7 @@
       }
     }
 
-    _scoreEnglishVoice(voice) {
+    _scoreEnglishVoice(voice, preferGender) {
       let score = 0;
       const lang = String(voice.lang || '').toLowerCase();
       const name = String(voice.name || '');
@@ -304,13 +334,18 @@
       else return -1000;
 
       if (voice.localService) score += 10;
-      if (MALE_HINT_REGEX.test(name)) score += 28;
-      if (FEMALE_HINT_REGEX.test(name)) score -= 24;
+      if (preferGender === 'male') {
+        if (MALE_HINT_REGEX.test(name)) score += 28;
+        if (FEMALE_HINT_REGEX.test(name)) score -= 24;
+      } else {
+        if (FEMALE_HINT_REGEX.test(name)) score += 28;
+        if (MALE_HINT_REGEX.test(name)) score -= 24;
+      }
       if (voice.default) score += 3;
       return score;
     }
 
-    _scoreNepaliVoice(voice) {
+    _scoreNepaliVoice(voice, preferGender) {
       const lang = String(voice.lang || '').toLowerCase();
       const name = String(voice.name || '');
       let score = -1000;
@@ -319,51 +354,77 @@
       else return -1000;
 
       if (voice.localService) score += 8;
-      if (MALE_HINT_REGEX.test(name)) score += 14;
-      if (FEMALE_HINT_REGEX.test(name)) score -= 8;
+      if (preferGender === 'male') {
+        if (MALE_HINT_REGEX.test(name)) score += 14;
+        if (FEMALE_HINT_REGEX.test(name)) score -= 8;
+      } else {
+        if (FEMALE_HINT_REGEX.test(name)) score += 14;
+        if (MALE_HINT_REGEX.test(name)) score -= 8;
+      }
       return score;
     }
 
     _pickBestVoices() {
       if (!this.voices.length) {
-        this.selectedEnglishVoice = null;
-        this.selectedNepaliVoice = null;
+        this.atlasEnglishVoice = null;
+        this.atlasNepaliVoice = null;
+        this.novaEnglishVoice = null;
+        this.novaNepaliVoice = null;
+        this.atlasNote = 'Unavailable — browser exposes no voice list';
+        this.novaNote = 'Unavailable — browser exposes no voice list';
         this.selectionNote = 'System default (no voice list exposed)';
         return;
       }
 
-      const enCandidates = this.voices
-        .map((v) => ({ v, score: this._scoreEnglishVoice(v) }))
-        .filter((x) => x.score > -500)
-        .sort((a, b) => b.score - a.score);
+      const pick = (scorer) => {
+        const list = this.voices
+          .map((v) => ({ v, score: scorer(v) }))
+          .filter((x) => x.score > -500)
+          .sort((a, b) => b.score - a.score);
+        return list.length ? list[0].v : null;
+      };
 
-      this.selectedEnglishVoice = enCandidates.length ? enCandidates[0].v : null;
+      this.atlasEnglishVoice = pick((v) => this._scoreEnglishVoice(v, 'male'));
+      this.atlasNepaliVoice = pick((v) => this._scoreNepaliVoice(v, 'male'));
+      this.novaEnglishVoice = pick((v) => this._scoreEnglishVoice(v, 'female'));
+      this.novaNepaliVoice = pick((v) => this._scoreNepaliVoice(v, 'female'));
 
-      const neCandidates = this.voices
-        .map((v) => ({ v, score: this._scoreNepaliVoice(v) }))
-        .filter((x) => x.score > -500)
-        .sort((a, b) => b.score - a.score);
-
-      this.selectedNepaliVoice = neCandidates.length ? neCandidates[0].v : null;
-
-      if (this.selectedEnglishVoice) {
-        const hintMatched = MALE_HINT_REGEX.test(String(this.selectedEnglishVoice.name || ''));
-        this.selectionNote = hintMatched
-          ? `${this.selectedEnglishVoice.name} (male-leaning heuristic — not guaranteed)`
-          : `${this.selectedEnglishVoice.name} (system English fallback — gender unverified)`;
+      if (this.atlasEnglishVoice) {
+        const matched = MALE_HINT_REGEX.test(String(this.atlasEnglishVoice.name || ''));
+        this.atlasNote = matched
+          ? `${this.atlasEnglishVoice.name} (male-labeled)`
+          : `No labeled male voice · fallback: ${this.atlasEnglishVoice.name}`;
       } else {
-        this.selectionNote = 'System default voice (no English voice list match)';
+        this.atlasNote = 'No English voice available in browser';
       }
+
+      if (this.novaEnglishVoice) {
+        const matched = FEMALE_HINT_REGEX.test(String(this.novaEnglishVoice.name || ''));
+        this.novaNote = matched
+          ? `${this.novaEnglishVoice.name} (female-labeled)`
+          : `No labeled female voice · fallback: ${this.novaEnglishVoice.name}`;
+      } else {
+        this.novaNote = 'No English voice available in browser';
+      }
+
+      this.selectionNote = this.config.profile === 'nova' ? this.novaNote : this.atlasNote;
     }
 
     getVoiceStatus() {
       return {
+        profile: this.config.profile,
         speechSynthesisAvailable: Boolean(this.synth),
         webAudioAvailable: Boolean(this.dsp.available),
-        englishVoiceName: this.selectedEnglishVoice ? this.selectedEnglishVoice.name : 'System Default',
-        nepaliVoiceName: this.selectedNepaliVoice ? this.selectedNepaliVoice.name : 'System Default (EN/HI fallback)',
+        englishVoiceName: this.config.profile === 'nova'
+          ? (this.novaEnglishVoice ? this.novaEnglishVoice.name : 'System Default')
+          : (this.atlasEnglishVoice ? this.atlasEnglishVoice.name : 'System Default'),
+        nepaliVoiceName: this.config.profile === 'nova'
+          ? (this.novaNepaliVoice ? this.novaNepaliVoice.name : 'System Default (EN/HI fallback)')
+          : (this.atlasNepaliVoice ? this.atlasNepaliVoice.name : 'System Default (EN/HI fallback)'),
+        atlasNote: this.atlasNote,
+        novaNote: this.novaNote,
         voiceCount: this.voices.length,
-        selectionNote: this.selectionNote,
+        selectionNote: this.config.profile === 'nova' ? this.novaNote : this.atlasNote,
         dspPipelineNote: this.dsp.available
           ? 'Web Audio DSP ready (direct SpeechSynthesis stream routing depends on browser sandboxing)'
           : 'Web Audio unavailable — using pitch/rate/volume shaping only'
@@ -372,12 +433,16 @@
 
     updateConfig(partial) {
       if (!partial || typeof partial !== 'object') return this.config;
+      if (partial.profile === 'atlas' || partial.profile === 'nova') this.config.profile = partial.profile;
+      if (partial.pitchOffset !== undefined) this.config.pitchOffset = clamp(Number(partial.pitchOffset), -0.25, 0.25);
       if (partial.deepness !== undefined) this.config.deepness = clamp(Number(partial.deepness), 0, 100);
       if (partial.bass !== undefined) this.config.bass = clamp(Number(partial.bass), 0, 100);
       if (partial.speed !== undefined) this.config.speed = clamp(Number(partial.speed), 0.65, 1.35);
       if (partial.volume !== undefined) this.config.volume = clamp(Number(partial.volume), 0, 1);
       if (partial.cinematicFx !== undefined) this.config.cinematicFx = Boolean(partial.cinematicFx);
+      saveStoredConfig(this.config);
       this.dsp.applySettings(this.config);
+      this.selectionNote = this.config.profile === 'nova' ? this.novaNote : this.atlasNote;
       return Object.assign({}, this.config);
     }
 
@@ -385,8 +450,22 @@
       return this.dsp.unlock();
     }
 
+    preview(profileKey, langCode) {
+      const profile = profileKey === 'nova' ? 'nova' : 'atlas';
+      const lang = langCode === 'ne' ? 'ne' : 'en';
+      const sample = lang === 'ne'
+        ? (profile === 'nova'
+          ? 'नमस्ते! म नोभा हुँ, तपाईंको प्राकृतिक नेपाली आवाज प्रोफाइल।'
+          : 'नमस्ते! म एटलस हुँ। नोभेक्स आवाज परीक्षण सक्रिय छ।')
+        : (profile === 'nova'
+          ? 'Hello. I am Nova, your natural conversational voice profile. Systems are online.'
+          : 'I am Atlas. Deep cinematic voice core online and awaiting your command.');
+      return this.speak(sample, { profile, languageMode: lang, userGesture: true, playCue: profile === 'atlas' });
+    }
+
     speak(rawText, options) {
       const opts = options || {};
+      const profile = (opts.profile === 'nova' || opts.profile === 'atlas') ? opts.profile : this.config.profile;
       const cleaned = String(rawText || '')
         .replace(/```[\s\S]*?```/g, 'Code snippet displayed on screen.')
         .replace(/[*_#`]+/g, '')
@@ -405,35 +484,39 @@
       const lang = detectTextLanguage(cleaned, opts.languageMode || 'auto');
       if (opts.userGesture) {
         this.dsp.unlock();
-        if (opts.playCue) {
-          this.dsp.playOnsetCue(this.config);
+        if (opts.playCue && profile === 'atlas') {
+          this.dsp.playOnsetCue(Object.assign({}, this.config, { profile }));
         }
       }
 
       try {
         const utterance = new SpeechSynthesisUtterance(cleaned);
         if (lang === 'ne') {
-          utterance.lang = this.selectedNepaliVoice ? this.selectedNepaliVoice.lang : 'ne-NP';
-          if (this.selectedNepaliVoice) utterance.voice = this.selectedNepaliVoice;
+          const v = profile === 'nova' ? this.novaNepaliVoice : this.atlasNepaliVoice;
+          utterance.lang = v ? v.lang : 'ne-NP';
+          if (v) utterance.voice = v;
         } else {
-          utterance.lang = this.selectedEnglishVoice ? this.selectedEnglishVoice.lang : 'en-US';
-          if (this.selectedEnglishVoice) utterance.voice = this.selectedEnglishVoice;
+          const v = profile === 'nova' ? this.novaEnglishVoice : this.atlasEnglishVoice;
+          utterance.lang = v ? v.lang : 'en-US';
+          if (v) utterance.voice = v;
         }
 
-        // Map Deepness (0..100) to commanding deep pitch (1.05 -> 0.58) preserving intelligibility
-        const pitch = clamp(1.05 - (this.config.deepness / 100) * 0.47, 0.52, 1.15);
+        const basePitch = profile === 'nova'
+          ? 1.04
+          : 1.05 - (this.config.deepness / 100) * 0.47;
+        const pitch = clamp(basePitch + Number(this.config.pitchOffset || 0), 0.52, 1.35);
         utterance.pitch = pitch;
         utterance.rate = clamp(this.config.speed, 0.65, 1.35);
         utterance.volume = clamp(this.config.volume, 0, 1);
 
         utterance.onstart = () => {
           this.isSpeaking = true;
-          this.onStateChange({ speaking: true, language: lang, pitch });
+          this.onStateChange({ speaking: true, language: lang, pitch, profile });
         };
 
         const finish = () => {
           this.isSpeaking = false;
-          this.onStateChange({ speaking: false, language: lang });
+          this.onStateChange({ speaking: false, language: lang, profile });
           if (typeof opts.onComplete === 'function') opts.onComplete();
         };
 

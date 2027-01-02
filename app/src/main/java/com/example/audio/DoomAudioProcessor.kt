@@ -167,4 +167,55 @@ object DoomAudioProcessor {
 
         return outBytes
     }
+
+    /**
+     * Extracts normalized 0..1 RMS amplitude windows from a 16-bit PCM WAV buffer
+     * so speaking animations synchronize to actual audio playback amplitude.
+     */
+    fun extractEnvelope(wavBytes: ByteArray, windowMs: Int = 45): FloatArray {
+        if (wavBytes.size < 44) return FloatArray(0)
+        val buf = ByteBuffer.wrap(wavBytes).order(ByteOrder.LITTLE_ENDIAN)
+        if (wavBytes[0] != 'R'.code.toByte() || wavBytes[1] != 'I'.code.toByte()) return FloatArray(0)
+        var pos = 12
+        var channels = 1
+        var sampleRate = 22050
+        var bitsPerSample = 16
+        var dataOffset = -1
+        var dataLength = 0
+        while (pos + 8 <= wavBytes.size) {
+            val chunkId = String(wavBytes, pos, 4, Charsets.US_ASCII)
+            val chunkSize = buf.getInt(pos + 4)
+            if (chunkSize < 0) return FloatArray(0)
+            val payloadStart = pos + 8
+            if (chunkId == "fmt " && chunkSize >= 16 && payloadStart + 16 <= wavBytes.size) {
+                channels = (buf.getShort(payloadStart + 2).toInt() and 0xFFFF).coerceAtLeast(1)
+                sampleRate = buf.getInt(payloadStart + 4).coerceAtLeast(8000)
+                bitsPerSample = buf.getShort(payloadStart + 14).toInt() and 0xFFFF
+            } else if (chunkId == "data") {
+                dataOffset = payloadStart
+                dataLength = chunkSize.coerceAtMost(wavBytes.size - payloadStart)
+                break
+            }
+            pos = payloadStart + chunkSize + (chunkSize and 1)
+        }
+        if (dataOffset < 0 || bitsPerSample != 16 || dataLength < 4) return FloatArray(0)
+        val totalFrames = (dataLength / 2) / channels
+        val framesPerWindow = ((sampleRate * windowMs) / 1000).coerceAtLeast(1)
+        val windows = (totalFrames + framesPerWindow - 1) / framesPerWindow
+        val env = FloatArray(windows)
+        for (w in 0 until windows) {
+            val startF = w * framesPerWindow
+            val endF = (startF + framesPerWindow).coerceAtMost(totalFrames)
+            var sumSq = 0.0
+            var count = 0
+            for (f in startF until endF) {
+                val sample = buf.getShort(dataOffset + f * channels * 2) / 32768.0
+                sumSq += sample * sample
+                count++
+            }
+            val rms = if (count > 0) kotlin.math.sqrt(sumSq / count).toFloat() else 0f
+            env[w] = (rms * 3.8f).coerceIn(0f, 1f)
+        }
+        return env
+    }
 }
