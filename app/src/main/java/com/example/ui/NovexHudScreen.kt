@@ -1,6 +1,12 @@
 package com.example.ui
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -10,9 +16,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -20,7 +24,6 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -33,30 +36,44 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Send
+import androidx.compose.material.icons.rounded.BatteryChargingFull
+import androidx.compose.material.icons.rounded.BatteryStd
+import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material.icons.rounded.Memory
 import androidx.compose.material.icons.rounded.Mic
-import androidx.compose.material.icons.rounded.PowerSettingsNew
+import androidx.compose.material.icons.rounded.MicOff
 import androidx.compose.material.icons.rounded.Psychology
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.Stop
+import androidx.compose.material.icons.rounded.Wifi
+import androidx.compose.material.icons.rounded.WifiOff
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.TextStyle
@@ -70,12 +87,18 @@ import com.example.NovexVoiceState
 import com.example.data.SecurePreferences
 import com.example.ui.theme.JetBrainsMonoFontFamily
 import com.example.ui.theme.NovexBlack
+import com.example.ui.theme.NovexOfflineRed
+import com.example.ui.theme.NovexPurpleBright
+import com.example.ui.theme.OrbitronFontFamily
 import com.example.ui.theme.RajdhaniFontFamily
 import kotlinx.coroutines.delay
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import kotlin.math.PI
+import kotlin.math.abs
 import kotlin.math.roundToInt
+import kotlin.math.sin
 
 @Composable
 fun NovexHudScreen(
@@ -87,7 +110,8 @@ fun NovexHudScreen(
     onRefreshWeather: () -> Unit,
     onOpenMaps: () -> Unit,
     onSaveBrain: (apiKey: String, model: String, endpoint: String, lang: String) -> Unit,
-    onSaveVoice: (provider: String, apiKey: String, voiceId: String, model: String, speed: Float, stability: Float, style: Float, sensitivity: Int) -> Unit,
+    onSaveVoice: (deepness: Int, bass: Int, speed: Float, volume: Int, cinematicFx: Boolean, sensitivity: Int) -> Unit,
+    onStopVoice: () -> Unit,
     onTestVoice: (lang: String) -> Unit,
     onAddMemory: (category: String, content: String) -> Unit,
     onDeleteMemory: (id: Long) -> Unit,
@@ -103,6 +127,7 @@ fun NovexHudScreen(
 ) {
     var themeKey by remember { mutableStateOf(prefs.hudTheme) }
     val palette = remember(themeKey) { paletteForTheme(themeKey) }
+    val visualState = resolveCoreVisualState(state.poweredOn, state.voiceState, state.codeBlackActive)
 
     var activeSettingsTab by remember { mutableStateOf<SettingsTab?>(null) }
     var transcriptOpen by remember { mutableStateOf(false) }
@@ -110,9 +135,21 @@ fun NovexHudScreen(
     var clockText by remember { mutableStateOf("00:00:00") }
     var dateText by remember { mutableStateOf("") }
 
+    // Live scrolling history for futuristic CPU & RAM sparkline charts
+    val cpuHistory = remember { mutableStateListOf(12f, 18f, 16f, 22f, 19f, 17f) }
+    val ramHistory = remember { mutableStateListOf(42f, 44f, 45f, 43f, 46f, 45f) }
+    LaunchedEffect(state.telemetry) {
+        state.telemetry?.let { t ->
+            cpuHistory.add(t.cpuPercent.toFloat().coerceIn(0f, 100f))
+            if (cpuHistory.size > 20) cpuHistory.removeAt(0)
+            ramHistory.add(t.ramPercent.toFloat().coerceIn(0f, 100f))
+            if (ramHistory.size > 20) ramHistory.removeAt(0)
+        }
+    }
+
     LaunchedEffect(Unit) {
         val timeFmt = SimpleDateFormat("HH:mm:ss", Locale.US)
-        val dateFmt = SimpleDateFormat("EEE, dd MMM yyyy", Locale.US)
+        val dateFmt = SimpleDateFormat("EEE · dd MMM yyyy", Locale.US)
         while (true) {
             val now = Date()
             clockText = timeFmt.format(now)
@@ -128,22 +165,38 @@ fun NovexHudScreen(
         }
     }
 
+    val stateAccent = when (visualState) {
+        CoreVisualState.OFFLINE -> NovexOfflineRed
+        CoreVisualState.THINKING -> palette.secondary
+        CoreVisualState.SPEAKING -> palette.bright
+        CoreVisualState.LISTENING -> palette.primary
+        CoreVisualState.IDLE -> palette.primary
+    }
+
     Box(
         modifier = Modifier
             .fillMaxSize()
             .background(NovexBlack)
     ) {
-        // Subtle OLED holographic grid background (native GPU, zero Chromium!)
+        // Atmospheric cyan/purple command-center grid background
         Canvas(modifier = Modifier.fillMaxSize()) {
+            // Dual ambient radial glow
             drawRect(
                 brush = Brush.radialGradient(
-                    colors = listOf(palette.primary.copy(alpha = 0.11f), Color.Transparent),
-                    center = Offset(size.width / 2f, size.height * 0.46f),
-                    radius = size.maxDimension * 0.55f
+                    colors = listOf(palette.primary.copy(alpha = 0.14f), Color.Transparent),
+                    center = Offset(size.width * 0.42f, size.height * 0.46f),
+                    radius = size.maxDimension * 0.56f
                 )
             )
-            val lineColor = palette.primary.copy(alpha = 0.045f)
-            val step = 34.dp.toPx()
+            drawRect(
+                brush = Brush.radialGradient(
+                    colors = listOf(palette.secondary.copy(alpha = 0.13f), Color.Transparent),
+                    center = Offset(size.width * 0.68f, size.height * 0.34f),
+                    radius = size.maxDimension * 0.48f
+                )
+            )
+            val lineColor = palette.primary.copy(alpha = 0.055f)
+            val step = 32.dp.toPx()
             var x = 0f
             while (x < size.width) {
                 drawLine(lineColor, Offset(x, 0f), Offset(x, size.height), 1f)
@@ -161,90 +214,201 @@ fun NovexHudScreen(
                 .fillMaxSize()
                 .windowInsetsPadding(WindowInsets.safeDrawing)
                 .imePadding()
-                .padding(horizontal = 12.dp, vertical = 6.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
+                .padding(horizontal = 10.dp, vertical = 6.dp),
+            verticalArrangement = Arrangement.spacedBy(7.dp)
         ) {
-            // TOP BAR: Clock/Date + 4 Quick Icons (48dp touch targets)
+            // =================================================================
+            // TOP BAR: NOVEX AI Logo + Status + Battery + Connection + Controls
+            // =================================================================
+            val t = state.telemetry
+            val isOnline = (t?.networkType ?: "OFFLINE") != "OFFLINE"
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(palette.surface)
+                    .border(
+                        1.dp,
+                        Brush.horizontalGradient(
+                            listOf(palette.primary.copy(alpha = 0.45f), palette.secondary.copy(alpha = 0.4f))
+                        ),
+                        RoundedCornerShape(12.dp)
+                    )
+                    .padding(horizontal = 8.dp, vertical = 5.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.Top
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Column(
-                    modifier = Modifier
-                        .weight(1f)
-                        .border(width = 0.dp, color = Color.Transparent)
-                        .background(
-                            Brush.horizontalGradient(
-                                listOf(palette.primary.copy(alpha = 0.14f), Color.Transparent)
-                            )
-                        )
-                        .padding(start = 8.dp, top = 4.dp, bottom = 4.dp)
+                // Brand Mark + Live Status
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.weight(1f)
                 ) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Box(
-                            modifier = Modifier
-                                .size(7.dp)
-                                .clip(CircleShape)
-                                .background(
-                                    if (state.poweredOn) palette.bright else palette.dim.copy(alpha = 0.55f)
-                                )
-                        )
+                    NovexHexLogo(palette = palette, stateColor = stateAccent)
+                    Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
                         Text(
-                            text = if (state.poweredOn) state.voiceState.name else "STANDBY",
-                            color = palette.bright,
-                            fontFamily = JetBrainsMonoFontFamily,
-                            fontSize = 9.sp,
-                            letterSpacing = 1.4.sp
+                            text = "NOVEX AI",
+                            color = Color.White,
+                            fontFamily = OrbitronFontFamily,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 13.sp,
+                            letterSpacing = 2.sp,
+                            maxLines = 1
                         )
-                        Text(
-                            text = if (prefs.languageMode == "auto") "${state.detectedLanguage.uppercase()} / AUTO" else "${prefs.languageMode.uppercase()} LOCK",
-                            color = palette.dim,
-                            fontFamily = JetBrainsMonoFontFamily,
-                            fontSize = 8.sp,
-                            modifier = Modifier
-                                .border(1.dp, palette.primary.copy(alpha = 0.3f), RoundedCornerShape(4.dp))
-                                .padding(horizontal = 4.dp, vertical = 1.dp)
-                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(6.dp)
+                                    .clip(CircleShape)
+                                    .background(stateAccent)
+                            )
+                            Text(
+                                text = when {
+                                    state.codeBlackActive -> "ALERT"
+                                    visualState == CoreVisualState.OFFLINE -> "DISCONNECTED"
+                                    else -> visualState.label
+                                },
+                                color = stateAccent,
+                                fontFamily = JetBrainsMonoFontFamily,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 8.5.sp,
+                                letterSpacing = 1.sp,
+                                maxLines = 1
+                            )
+                        }
                     }
-                    Text(
-                        text = clockText,
-                        color = palette.bright,
-                        fontFamily = JetBrainsMonoFontFamily,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 20.sp,
-                        letterSpacing = 1.4.sp
-                    )
-                    Text(
-                        text = dateText,
-                        color = palette.dim,
-                        fontFamily = JetBrainsMonoFontFamily,
-                        fontSize = 9.5.sp,
-                        letterSpacing = 0.9.sp
-                    )
                 }
 
-                Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-                    HudTopIconButton(Icons.Rounded.Psychology, "AI Brain", palette, "top_btn_brain") {
-                        activeSettingsTab = SettingsTab.BRAIN
+                // Battery & Connection telemetry chips
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(2.dp),
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(6.dp))
+                            .background(Color(0x2200F0FF))
+                            .border(1.dp, palette.primary.copy(alpha = 0.25f), RoundedCornerShape(6.dp))
+                            .padding(horizontal = 5.dp, vertical = 2.dp)
+                    ) {
+                        Icon(
+                            imageVector = if (t?.isCharging == true) Icons.Rounded.BatteryChargingFull else Icons.Rounded.BatteryStd,
+                            contentDescription = "Battery status",
+                            tint = palette.bright,
+                            modifier = Modifier.size(12.dp)
+                        )
+                        Text(
+                            text = "${t?.batteryPercent ?: 0}%",
+                            color = palette.bright,
+                            fontFamily = JetBrainsMonoFontFamily,
+                            fontSize = 8.5.sp
+                        )
                     }
-                    HudTopIconButton(Icons.Rounded.Mic, "Voice Config", palette, "top_btn_voice") {
-                        activeSettingsTab = SettingsTab.VOICE
-                    }
-                    HudTopIconButton(Icons.Rounded.Memory, "System Info", palette, "top_btn_system") {
-                        activeSettingsTab = SettingsTab.SYSTEM
-                    }
-                    HudTopIconButton(Icons.Rounded.Settings, "Settings", palette, "top_btn_settings") {
-                        activeSettingsTab = SettingsTab.BRAIN
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(2.dp),
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(6.dp))
+                            .background(if (isOnline) Color(0x22A855F7) else Color(0x33D62839))
+                            .border(
+                                1.dp,
+                                if (isOnline) palette.secondary.copy(alpha = 0.35f) else NovexOfflineRed.copy(alpha = 0.55f),
+                                RoundedCornerShape(6.dp)
+                            )
+                            .padding(horizontal = 5.dp, vertical = 2.dp)
+                    ) {
+                        Icon(
+                            imageVector = if (isOnline) Icons.Rounded.Wifi else Icons.Rounded.WifiOff,
+                            contentDescription = "Connection status",
+                            tint = if (isOnline) NovexPurpleBright else Color(0xFFFF8F9B),
+                            modifier = Modifier.size(12.dp)
+                        )
+                        Text(
+                            text = t?.networkType ?: "OFF",
+                            color = if (isOnline) NovexPurpleBright else Color(0xFFFF8F9B),
+                            fontFamily = JetBrainsMonoFontFamily,
+                            fontSize = 8.sp
+                        )
                     }
                 }
             }
 
-            // WEATHER + MINI GPS MAP
+            // Quick Top Action Bar (4 accessible 48dp buttons)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                CommandIconPill(Icons.Rounded.Psychology, "AI BRAIN", palette, "top_btn_brain", Modifier.weight(1f)) {
+                    activeSettingsTab = SettingsTab.BRAIN
+                }
+                CommandIconPill(Icons.Rounded.GraphicEq, "VOICE", palette, "top_btn_voice", Modifier.weight(1f)) {
+                    activeSettingsTab = SettingsTab.VOICE
+                }
+                CommandIconPill(Icons.Rounded.Memory, "SYSTEM", palette, "top_btn_system", Modifier.weight(1f)) {
+                    activeSettingsTab = SettingsTab.SYSTEM
+                }
+                CommandIconPill(Icons.Rounded.Settings, "CONFIG", palette, "top_btn_settings", Modifier.weight(1f)) {
+                    activeSettingsTab = SettingsTab.SECURITY
+                }
+            }
+
+            // =================================================================
+            // LEFT & RIGHT FLOATING HOLOGRAPHIC HUD PANELS (Metrics & Clock)
+            // =================================================================
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
+                // LEFT PANEL: CPU / RAM sparkline charts & thermal readout
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(palette.surface)
+                        .border(1.dp, palette.primary.copy(alpha = 0.34f), RoundedCornerShape(10.dp))
+                        .padding(horizontal = 8.dp, vertical = 6.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text("SYS // METRICS", color = palette.dim, fontFamily = JetBrainsMonoFontFamily, fontSize = 8.sp, letterSpacing = 1.sp)
+                        Text(
+                            text = String.format(Locale.US, "%.1f°C", t?.batteryTempC ?: 0f),
+                            color = palette.bright,
+                            fontFamily = JetBrainsMonoFontFamily,
+                            fontSize = 8.sp
+                        )
+                    }
+                    SparklineMetricRow("CPU", "${t?.cpuPercent ?: 0}%", cpuHistory, palette.primary)
+                    SparklineMetricRow("RAM", "${t?.ramPercent ?: 0}%", ramHistory, palette.secondary)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(
+                            text = if (state.serviceRunning) "CORE: FGS" else "CORE: IDLE",
+                            color = if (state.serviceRunning) palette.primary else palette.dim,
+                            fontFamily = JetBrainsMonoFontFamily,
+                            fontSize = 7.5.sp
+                        )
+                        Text(
+                            text = "${t?.ramUsedMb ?: 0}MB",
+                            color = palette.dim,
+                            fontFamily = JetBrainsMonoFontFamily,
+                            fontSize = 7.5.sp
+                        )
+                    }
+                }
+
+                // RIGHT PANEL: Live Clock, AI Processing Indicator & Weather
                 val w = state.weather
                 val unit = prefs.weatherUnit
                 val tempDisplay = if (!w.available) {
@@ -253,72 +417,67 @@ fun NovexHudScreen(
                     val v = if (unit == "F") (w.temperatureC * 9.0 / 5.0 + 32.0).roundToInt() else w.temperatureC.roundToInt()
                     "$v°$unit"
                 }
-
                 Column(
                     modifier = Modifier
-                        .weight(1.12f)
+                        .weight(1f)
                         .clip(RoundedCornerShape(10.dp))
                         .background(palette.surface)
-                        .border(1.dp, palette.primary.copy(alpha = 0.34f), RoundedCornerShape(10.dp))
+                        .border(1.dp, palette.secondary.copy(alpha = 0.36f), RoundedCornerShape(10.dp))
                         .clickable(onClick = onRefreshWeather)
-                        .padding(horizontal = 9.dp, vertical = 6.dp)
+                        .padding(horizontal = 8.dp, vertical = 6.dp)
                         .testTag("weather_panel"),
-                    verticalArrangement = Arrangement.spacedBy(3.dp)
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
                 ) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text("ENV // GPS", color = palette.dim, fontFamily = JetBrainsMonoFontFamily, fontSize = 9.sp, letterSpacing = 1.2.sp)
-                        Icon(Icons.Rounded.Refresh, contentDescription = "Refresh weather", tint = palette.bright, modifier = Modifier.size(16.dp))
-                    }
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         Text(
-                            text = when (w.conditionIcon) {
-                                "sun" -> "☀"
-                                "moon" -> "☾"
-                                "rain" -> "🌧"
-                                "snow" -> "❄"
-                                "storm" -> "⚡"
-                                "cloud", "partly_cloudy" -> "☁"
-                                else -> "◎"
-                            },
-                            fontSize = 21.sp,
-                            color = palette.bright
+                            text = if (prefs.languageMode == "auto") "${state.detectedLanguage.uppercase()} / AUTO" else "${prefs.languageMode.uppercase()} LOCK",
+                            color = NovexPurpleBright,
+                            fontFamily = JetBrainsMonoFontFamily,
+                            fontSize = 8.sp
                         )
-                        Column {
-                            Text(tempDisplay, color = palette.text, fontFamily = JetBrainsMonoFontFamily, fontWeight = FontWeight.Bold, fontSize = 18.sp)
-                            Text(w.conditionText.uppercase(), color = palette.primary, fontSize = 9.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        }
+                        Icon(Icons.Rounded.Refresh, contentDescription = "Refresh weather", tint = palette.bright, modifier = Modifier.size(13.dp))
                     }
-                    Text(w.locationLabel, color = palette.dim, fontSize = 10.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Text(if (w.available) "HUM ${w.humidityPercent}%" else "HUM --%", color = palette.dim, fontFamily = JetBrainsMonoFontFamily, fontSize = 8.5.sp)
-                        Text(if (w.available) "WND ${w.windKmh.roundToInt()} km/h" else "WND --", color = palette.dim, fontFamily = JetBrainsMonoFontFamily, fontSize = 8.5.sp)
+                    Text(
+                        text = clockText,
+                        color = palette.bright,
+                        fontFamily = JetBrainsMonoFontFamily,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 15.5.sp,
+                        letterSpacing = 1.sp
+                    )
+                    Text(
+                        text = dateText,
+                        color = palette.dim,
+                        fontFamily = JetBrainsMonoFontFamily,
+                        fontSize = 7.5.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "$tempDisplay · ${w.locationLabel}",
+                            color = palette.text,
+                            fontFamily = JetBrainsMonoFontFamily,
+                            fontSize = 8.5.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
+                        )
                     }
                 }
-
-                NovexMiniMapCard(
-                    weather = w,
-                    palette = palette,
-                    onOpenMaps = onOpenMaps,
-                    modifier = Modifier.weight(1f)
-                )
             }
 
-            // REAL ANDROID HARDWARE TELEMETRY GAUGES
-            val t = state.telemetry
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                TelemetryGauge("CPU", t?.cpuPercent ?: 0, palette, Modifier.weight(1f))
-                TelemetryGauge("RAM", t?.ramPercent ?: 0, palette, Modifier.weight(1f))
-                TelemetryGauge(if (t?.isCharging == true) "BATT ⚡" else "BATT", t?.batteryPercent ?: 0, palette, Modifier.weight(1f))
-            }
-
-            // CENTRAL ANIMATED HOLOGRAPHIC ARC REACTOR
+            // =================================================================
+            // CENTRAL 3D HOLOGRAPHIC ENERGY SPHERE
+            // =================================================================
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -334,6 +493,38 @@ fun NovexHudScreen(
                     modifier = Modifier.fillMaxSize()
                 )
 
+                // Floating AI processing badge
+                val shortModel = prefs.openRouterModel.substringAfter("/")
+                Row(
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .padding(bottom = 2.dp)
+                        .clip(RoundedCornerShape(999.dp))
+                        .background(Color(0xD8050B16))
+                        .border(
+                            1.dp,
+                            if (visualState == CoreVisualState.THINKING) palette.secondary else palette.primary.copy(alpha = 0.35f),
+                            RoundedCornerShape(999.dp)
+                        )
+                        .clickable { activeSettingsTab = SettingsTab.BRAIN }
+                        .padding(horizontal = 10.dp, vertical = 3.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(5.dp)
+                            .clip(CircleShape)
+                            .background(if (visualState == CoreVisualState.THINKING) palette.secondary else palette.primary)
+                    )
+                    Text(
+                        text = if (visualState == CoreVisualState.THINKING) "PROCESSING · $shortModel" else shortModel,
+                        color = if (visualState == CoreVisualState.THINKING) NovexPurpleBright else palette.dim,
+                        fontFamily = JetBrainsMonoFontFamily,
+                        fontSize = 8.5.sp
+                    )
+                }
+
                 if (state.partialTranscript.isNotBlank()) {
                     Text(
                         text = state.partialTranscript,
@@ -344,51 +535,69 @@ fun NovexHudScreen(
                         modifier = Modifier
                             .align(Alignment.BottomCenter)
                             .padding(bottom = 26.dp, start = 16.dp, end = 16.dp)
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(Color(0xC8040A14))
+                            .padding(horizontal = 10.dp, vertical = 4.dp)
                     )
                 }
-
-                val shortModel = prefs.openRouterModel.substringAfter("/")
-                Text(
-                    text = shortModel,
-                    color = palette.dim,
-                    fontFamily = JetBrainsMonoFontFamily,
-                    fontSize = 9.sp,
-                    modifier = Modifier
-                        .align(Alignment.BottomCenter)
-                        .padding(bottom = 2.dp)
-                        .clip(RoundedCornerShape(999.dp))
-                        .background(Color(0xBB0E0802))
-                        .border(1.dp, palette.primary.copy(alpha = 0.25f), RoundedCornerShape(999.dp))
-                        .clickable { activeSettingsTab = SettingsTab.BRAIN }
-                        .padding(horizontal = 10.dp, vertical = 2.dp)
-                )
             }
 
-            // COLLAPSIBLE CONVERSATION TRANSCRIPT
+            // =================================================================
+            // ANIMATED AUDIO WAVEFORM VISUALIZER
+            // =================================================================
+            HoloAudioWaveform(
+                visualState = visualState,
+                audioLevel = state.audioLevel,
+                palette = palette,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(28.dp)
+            )
+
+            // =================================================================
+            // COLLAPSIBLE COMM LOG + MINI GPS MAP + DEVICE AUTOMATION CHIPS
+            // =================================================================
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(10.dp))
                     .background(palette.surface)
-                    .border(1.dp, palette.primary.copy(alpha = 0.34f), RoundedCornerShape(10.dp))
+                    .border(1.dp, palette.primary.copy(alpha = 0.28f), RoundedCornerShape(10.dp))
             ) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clickable { transcriptOpen = !transcriptOpen }
-                        .padding(horizontal = 10.dp, vertical = 8.dp),
+                        .padding(horizontal = 10.dp, vertical = 7.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Text("COMM LOG", color = palette.primary, fontFamily = JetBrainsMonoFontFamily, fontSize = 9.sp, letterSpacing = 1.2.sp)
+                    Text("COMM LOG", color = palette.primary, fontFamily = JetBrainsMonoFontFamily, fontSize = 8.5.sp, letterSpacing = 1.2.sp)
                     Text(
-                        text = state.messages.lastOrNull()?.content ?: "Press POWER ON to initialize NOVEX.",
+                        text = state.messages.lastOrNull()?.content ?: "Tap microphone to activate NOVEX.",
                         color = palette.dim,
                         fontSize = 11.5.sp,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f)
                     )
+                    if (state.voiceState == NovexVoiceState.SPEAKING) {
+                        Row(
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .clip(RoundedCornerShape(6.dp))
+                                .background(Color(0x447A0010))
+                                .border(1.dp, NovexOfflineRed, RoundedCornerShape(6.dp))
+                                .clickable(onClick = onStopVoice)
+                                .padding(horizontal = 8.dp, vertical = 4.dp)
+                                .testTag("hud_stop_speech_button"),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(3.dp)
+                        ) {
+                            Icon(Icons.Rounded.Stop, contentDescription = "Stop speech", tint = Color(0xFFFFA3AD), modifier = Modifier.size(13.dp))
+                            Text("STOP", color = Color(0xFFFFCBD1), fontFamily = JetBrainsMonoFontFamily, fontWeight = FontWeight.Bold, fontSize = 8.5.sp)
+                        }
+                    }
                     Icon(
                         imageVector = if (transcriptOpen) Icons.Rounded.KeyboardArrowDown else Icons.Rounded.KeyboardArrowUp,
                         contentDescription = "Toggle conversation log",
@@ -401,21 +610,21 @@ fun NovexHudScreen(
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .border(1.dp, palette.primary.copy(alpha = 0.16f))
-                            .padding(horizontal = 10.dp, vertical = 6.dp),
+                            .border(1.dp, palette.primary.copy(alpha = 0.14f))
+                            .padding(horizontal = 8.dp, vertical = 6.dp),
                         verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         LazyColumn(
                             state = listState,
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(126.dp),
+                                .height(112.dp),
                             verticalArrangement = Arrangement.spacedBy(5.dp)
                         ) {
                             if (state.messages.isEmpty()) {
                                 item {
                                     Text(
-                                        "Ready. Tap POWER ON for continuous voice or enter a command below.",
+                                        "Ready. Tap the microphone orb for voice or type a command below.",
                                         color = palette.dim,
                                         fontSize = 12.sp
                                     )
@@ -430,20 +639,24 @@ fun NovexHudScreen(
                                     ) {
                                         Text(
                                             text = msg.content,
-                                            color = if (isSystem) Color(0xFFFF8F8F) else palette.text,
+                                            color = if (isSystem) Color(0xFFFF9CA6) else palette.text,
                                             fontSize = 12.sp,
                                             modifier = Modifier
                                                 .clip(RoundedCornerShape(8.dp))
                                                 .background(
                                                     when {
-                                                        isUser -> palette.primary.copy(alpha = 0.2f)
-                                                        isSystem -> Color(0x447A0000)
-                                                        else -> Color(0xCC0D0702)
+                                                        isUser -> palette.primary.copy(alpha = 0.16f)
+                                                        isSystem -> Color(0x446E0014)
+                                                        else -> palette.secondary.copy(alpha = 0.12f)
                                                     }
                                                 )
                                                 .border(
                                                     1.dp,
-                                                    if (isSystem) Color(0x88FF3030) else palette.primary.copy(alpha = 0.30f),
+                                                    when {
+                                                        isSystem -> NovexOfflineRed.copy(alpha = 0.65f)
+                                                        isUser -> palette.primary.copy(alpha = 0.42f)
+                                                        else -> palette.secondary.copy(alpha = 0.36f)
+                                                    },
                                                     RoundedCornerShape(8.dp)
                                                 )
                                                 .padding(horizontal = 9.dp, vertical = 5.dp)
@@ -453,158 +666,142 @@ fun NovexHudScreen(
                             }
                         }
 
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .horizontalScroll(rememberScrollState()),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            listOf("Open YouTube", "Open Chrome", "Open Camera", "Open Google Maps", "Open Settings").forEach { cmd ->
-                                QuickChip(cmd.removePrefix("Open "), palette) { onSendMessage(cmd) }
-                            }
-                            Box(
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(999.dp))
-                                    .background(Color(0x28FF1E1E))
-                                    .border(1.dp, Color(0x88FF3B3B), RoundedCornerShape(999.dp))
-                                    .clickable(onClick = onActivateCodeBlack)
-                                    .padding(horizontal = 10.dp, vertical = 6.dp)
-                            ) {
-                                Text("Code Black", color = Color(0xFFFF8B8B), fontFamily = JetBrainsMonoFontFamily, fontSize = 10.sp)
-                            }
-                        }
+                        // Compact interactive GPS map inside expanded command drawer
+                        NovexMiniMapCard(
+                            weather = state.weather,
+                            palette = palette,
+                            onOpenMaps = onOpenMaps,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+                }
+
+                // Always-reachable quick app controls & device automation strip
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState())
+                        .padding(horizontal = 8.dp, vertical = 5.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    listOf("Open YouTube", "Open Chrome", "Open Camera", "Open Google Maps", "Open Settings").forEach { cmd ->
+                        QuickChip(cmd.removePrefix("Open "), palette) { onSendMessage(cmd) }
+                    }
+                    Box(
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .clip(RoundedCornerShape(999.dp))
+                            .background(Color(0x28D62839))
+                            .border(1.dp, NovexOfflineRed.copy(alpha = 0.65f), RoundedCornerShape(999.dp))
+                            .clickable(onClick = onActivateCodeBlack)
+                            .padding(horizontal = 10.dp, vertical = 5.dp)
+                    ) {
+                        Text("Code Black", color = Color(0xFFFF9CA6), fontFamily = JetBrainsMonoFontFamily, fontSize = 9.5.sp)
                     }
                 }
             }
 
-            // BOTTOM VOICE STATUS + CHAT INPUT + LARGE POWER BUTTON
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Row(
+            // =================================================================
+            // BOTTOM COMMAND DECK: Microphone Button + Text Input + Send Button
+            // =================================================================
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                // Large Microphone / Power Orb Button
+                Box(
                     modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        .size(56.dp)
+                        .clip(CircleShape)
+                        .background(
+                            Brush.radialGradient(
+                                when (visualState) {
+                                    CoreVisualState.OFFLINE -> listOf(NovexOfflineRed.copy(alpha = 0.28f), Color(0xFF140407))
+                                    CoreVisualState.THINKING -> listOf(palette.secondary.copy(alpha = 0.55f), Color(0xFF1A0936))
+                                    else -> listOf(palette.primary.copy(alpha = 0.52f), Color(0xFF041C2B))
+                                }
+                            )
+                        )
+                        .border(
+                            width = 2.dp,
+                            color = when (visualState) {
+                                CoreVisualState.OFFLINE -> NovexOfflineRed.copy(alpha = 0.65f)
+                                CoreVisualState.THINKING -> palette.secondary
+                                else -> palette.primary
+                            },
+                            shape = CircleShape
+                        )
+                        .clickable(onClick = onTogglePower)
+                        .testTag("power_button"),
+                    contentAlignment = Alignment.Center
                 ) {
-                    VoiceBarsMini(
-                        active = state.voiceState == NovexVoiceState.LISTENING || state.voiceState == NovexVoiceState.SPEAKING,
-                        audioLevel = state.audioLevel,
-                        palette = palette
-                    )
-                    Text(
-                        text = state.statusDetail,
-                        color = palette.bright,
-                        fontFamily = JetBrainsMonoFontFamily,
-                        fontSize = 10.sp,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f)
-                    )
-                    Text(
-                        text = t?.networkType ?: "NET",
-                        color = palette.dim,
-                        fontFamily = JetBrainsMonoFontFamily,
-                        fontSize = 8.5.sp,
-                        modifier = Modifier
-                            .border(1.dp, palette.primary.copy(alpha = 0.25f), RoundedCornerShape(4.dp))
-                            .padding(horizontal = 5.dp, vertical = 1.dp)
+                    Icon(
+                        imageVector = if (state.poweredOn) Icons.Rounded.Mic else Icons.Rounded.MicOff,
+                        contentDescription = if (state.poweredOn) "Stop voice assistant" else "Start voice assistant",
+                        tint = if (state.poweredOn) Color.White else Color(0xFFFF9CA6),
+                        modifier = Modifier.size(25.dp)
                     )
                 }
 
+                // Sleek glass text input + Send button
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(52.dp)
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(Color(0xEE060D1C))
+                        .border(
+                            1.dp,
+                            Brush.horizontalGradient(
+                                listOf(palette.primary.copy(alpha = 0.45f), palette.secondary.copy(alpha = 0.45f))
+                            ),
+                            RoundedCornerShape(16.dp)
+                        )
+                        .padding(start = 14.dp, end = 2.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Row(
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(52.dp)
-                            .clip(RoundedCornerShape(14.dp))
-                            .background(Color(0xEE0F0802))
-                            .border(1.dp, palette.primary.copy(alpha = 0.36f), RoundedCornerShape(14.dp))
-                            .padding(start = 12.dp, end = 2.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
-                            if (draftMessage.isEmpty()) {
-                                Text(
-                                    text = "Command NOVEX (EN / नेपाली)…",
-                                    color = palette.dim.copy(alpha = 0.65f),
-                                    fontFamily = RajdhaniFontFamily,
-                                    fontSize = 14.5.sp
-                                )
-                            }
-                            BasicTextField(
-                                value = draftMessage,
-                                onValueChange = { draftMessage = it },
-                                singleLine = true,
-                                textStyle = TextStyle(
-                                    color = palette.text,
-                                    fontFamily = RajdhaniFontFamily,
-                                    fontSize = 15.sp
-                                ),
-                                cursorBrush = SolidColor(palette.bright),
-                                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
-                                keyboardActions = KeyboardActions(onSend = {
-                                    if (draftMessage.isNotBlank()) {
-                                        onSendMessage(draftMessage)
-                                        draftMessage = ""
-                                        transcriptOpen = true
-                                    }
-                                }),
-                                modifier = Modifier.fillMaxWidth().testTag("chat_input")
+                    Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+                        if (draftMessage.isEmpty()) {
+                            Text(
+                                text = "Ask NOVEX (EN / नेपाली)…",
+                                color = palette.dim.copy(alpha = 0.72f),
+                                fontFamily = RajdhaniFontFamily,
+                                fontSize = 14.5.sp
                             )
                         }
-                        IconButton(
-                            onClick = {
+                        BasicTextField(
+                            value = draftMessage,
+                            onValueChange = { draftMessage = it },
+                            singleLine = true,
+                            textStyle = TextStyle(
+                                color = palette.text,
+                                fontFamily = RajdhaniFontFamily,
+                                fontSize = 15.sp
+                            ),
+                            cursorBrush = SolidColor(palette.primary),
+                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
+                            keyboardActions = KeyboardActions(onSend = {
                                 if (draftMessage.isNotBlank()) {
                                     onSendMessage(draftMessage)
                                     draftMessage = ""
                                     transcriptOpen = true
                                 }
-                            },
-                            modifier = Modifier.testTag("send_button")
-                        ) {
-                            Icon(Icons.AutoMirrored.Rounded.Send, contentDescription = "Send command", tint = palette.bright)
-                        }
+                            }),
+                            modifier = Modifier.fillMaxWidth().testTag("chat_input")
+                        )
                     }
-
-                    // Large Arc-Reactor Power ON/OFF button
-                    Box(
-                        modifier = Modifier
-                            .size(62.dp)
-                            .clip(CircleShape)
-                            .background(
-                                Brush.radialGradient(
-                                    if (state.poweredOn) listOf(palette.primary.copy(alpha = 0.68f), Color(0xFF4A1E00))
-                                    else listOf(palette.primary.copy(alpha = 0.22f), Color(0xFF100701))
-                                )
-                            )
-                            .border(
-                                width = 2.dp,
-                                color = if (state.poweredOn) palette.bright else palette.primary.copy(alpha = 0.42f),
-                                shape = CircleShape
-                            )
-                            .clickable(onClick = onTogglePower)
-                            .testTag("power_button"),
-                        contentAlignment = Alignment.Center
+                    IconButton(
+                        onClick = {
+                            if (draftMessage.isNotBlank()) {
+                                onSendMessage(draftMessage)
+                                draftMessage = ""
+                                transcriptOpen = true
+                            }
+                        },
+                        modifier = Modifier.testTag("send_button")
                     ) {
-                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            Icon(
-                                imageVector = Icons.Rounded.PowerSettingsNew,
-                                contentDescription = if (state.poweredOn) "Power off NOVEX" else "Power on NOVEX",
-                                tint = if (state.poweredOn) Color(0xFFFFF6DC) else palette.primary,
-                                modifier = Modifier.size(24.dp)
-                            )
-                            Text(
-                                text = if (state.poweredOn) "OFF" else "ON",
-                                color = if (state.poweredOn) Color(0xFFFFF6DC) else palette.primary,
-                                fontFamily = JetBrainsMonoFontFamily,
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 8.5.sp
-                            )
-                        }
+                        Icon(Icons.AutoMirrored.Rounded.Send, contentDescription = "Send command", tint = palette.bright)
                     }
                 }
             }
@@ -620,6 +817,7 @@ fun NovexHudScreen(
                 onClose = { activeSettingsTab = null },
                 onSaveBrain = onSaveBrain,
                 onSaveVoice = onSaveVoice,
+                onStopVoice = onStopVoice,
                 onTestVoice = onTestVoice,
                 onAddMemory = onAddMemory,
                 onDeleteMemory = onDeleteMemory,
@@ -651,9 +849,9 @@ fun NovexHudScreen(
                 modifier = Modifier
                     .align(Alignment.TopCenter)
                     .windowInsetsPadding(WindowInsets.safeDrawing)
-                    .padding(top = 62.dp)
+                    .padding(top = 64.dp)
                     .clip(RoundedCornerShape(999.dp))
-                    .background(Color(0xEE180B02))
+                    .background(Color(0xEE061022))
                     .border(1.dp, palette.primary, RoundedCornerShape(999.dp))
                     .padding(horizontal = 16.dp, vertical = 7.dp)
             ) {
@@ -664,58 +862,141 @@ fun NovexHudScreen(
 }
 
 @Composable
-private fun HudTopIconButton(
-    icon: ImageVector,
-    description: String,
-    palette: HudPalette,
-    tag: String,
-    onClick: () -> Unit
-) {
-    IconButton(
-        onClick = onClick,
-        modifier = Modifier
-            .size(48.dp)
-            .clip(RoundedCornerShape(10.dp))
-            .background(Color(0x10FF9500))
-            .border(1.dp, palette.primary.copy(alpha = 0.34f), RoundedCornerShape(10.dp))
-            .testTag(tag)
-    ) {
-        Icon(icon, contentDescription = description, tint = palette.primary, modifier = Modifier.size(21.dp))
+private fun NovexHexLogo(palette: HudPalette, stateColor: Color) {
+    Canvas(modifier = Modifier.size(30.dp)) {
+        val cx = size.width / 2f
+        val cy = size.height / 2f
+        val r = size.minDimension * 0.44f
+        val hex = Path().apply {
+            for (i in 0 until 6) {
+                val a = (PI / 3.0 * i - PI / 6.0)
+                val x = cx + (kotlin.math.cos(a) * r).toFloat()
+                val y = cy + (sin(a) * r).toFloat()
+                if (i == 0) moveTo(x, y) else lineTo(x, y)
+            }
+            close()
+        }
+        drawPath(hex, color = palette.primary.copy(alpha = 0.16f))
+        drawPath(
+            hex,
+            brush = Brush.linearGradient(listOf(palette.primary, palette.secondary)),
+            style = Stroke(width = 2.2f)
+        )
+        drawCircle(stateColor, radius = r * 0.34f, center = Offset(cx, cy))
+        drawCircle(Color.White, radius = r * 0.14f, center = Offset(cx, cy))
     }
 }
 
 @Composable
-private fun TelemetryGauge(
+private fun CommandIconPill(
+    icon: ImageVector,
     label: String,
-    percent: Int,
+    palette: HudPalette,
+    tag: String,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit
+) {
+    Row(
+        modifier = modifier
+            .height(48.dp)
+            .clip(RoundedCornerShape(10.dp))
+            .background(Color(0xB8060E1D))
+            .border(1.dp, palette.primary.copy(alpha = 0.28f), RoundedCornerShape(10.dp))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 6.dp)
+            .testTag(tag),
+        horizontalArrangement = Arrangement.Center,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(icon, contentDescription = label, tint = palette.bright, modifier = Modifier.size(16.dp))
+        Text(
+            text = " $label",
+            color = palette.text,
+            fontFamily = JetBrainsMonoFontFamily,
+            fontSize = 8.5.sp,
+            maxLines = 1
+        )
+    }
+}
+
+@Composable
+private fun SparklineMetricRow(
+    label: String,
+    valueText: String,
+    history: List<Float>,
+    color: Color
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth().height(18.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        Text(label, color = color, fontFamily = JetBrainsMonoFontFamily, fontSize = 8.5.sp, fontWeight = FontWeight.Bold)
+        Canvas(modifier = Modifier.weight(1f).height(14.dp)) {
+            if (history.size < 2) return@Canvas
+            val w = size.width
+            val h = size.height
+            val step = w / (history.size - 1)
+            val line = Path()
+            history.forEachIndexed { idx, v ->
+                val x = idx * step
+                val y = h - (v.coerceIn(0f, 100f) / 100f) * h
+                if (idx == 0) line.moveTo(x, y) else line.lineTo(x, y)
+            }
+            drawPath(line, color = color, style = Stroke(width = 1.8f, cap = StrokeCap.Round))
+            // Subtle baseline
+            drawLine(color.copy(alpha = 0.2f), Offset(0f, h), Offset(w, h), 1f)
+        }
+        Text(valueText, color = Color.White, fontFamily = JetBrainsMonoFontFamily, fontSize = 8.5.sp)
+    }
+}
+
+@Composable
+private fun HoloAudioWaveform(
+    visualState: CoreVisualState,
+    audioLevel: Float,
     palette: HudPalette,
     modifier: Modifier = Modifier
 ) {
-    val clamped = percent.coerceIn(0, 100)
-    Column(
-        modifier = modifier
-            .clip(RoundedCornerShape(7.dp))
-            .background(Color(0x0DFF9500))
-            .border(1.dp, palette.primary.copy(alpha = 0.22f), RoundedCornerShape(7.dp))
-            .padding(horizontal = 7.dp, vertical = 4.dp),
-        verticalArrangement = Arrangement.spacedBy(3.dp)
-    ) {
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Text(label, color = palette.dim, fontFamily = JetBrainsMonoFontFamily, fontSize = 8.5.sp)
-            Text("$clamped%", color = palette.bright, fontFamily = JetBrainsMonoFontFamily, fontSize = 8.5.sp)
-        }
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(4.dp)
-                .clip(RoundedCornerShape(2.dp))
-                .background(palette.primary.copy(alpha = 0.16f))
-        ) {
-            Box(
-                modifier = Modifier
-                    .fillMaxHeight()
-                    .fillMaxWidth(fraction = (clamped / 100f).coerceAtLeast(0.03f))
-                    .background(Brush.horizontalGradient(listOf(palette.deep, palette.bright)))
+    val transition = rememberInfiniteTransition(label = "waveform")
+    val phase by transition.animateFloat(
+        initialValue = 0f,
+        targetValue = (2.0 * PI).toFloat(),
+        animationSpec = infiniteRepeatable(tween(1100, easing = LinearEasing), RepeatMode.Restart),
+        label = "wavePhase"
+    )
+
+    Canvas(modifier = modifier) {
+        val barCount = 34
+        val w = size.width
+        val h = size.height
+        val cy = h / 2f
+        val slot = w / barCount
+        val barW = (slot * 0.52f).coerceAtLeast(2f)
+
+        for (i in 0 until barCount) {
+            val centerFactor = 1f - abs((i - (barCount - 1) / 2f) / (barCount / 2f))
+            val env = centerFactor * centerFactor
+            val wave = when (visualState) {
+                CoreVisualState.OFFLINE -> 0.08f
+                CoreVisualState.IDLE -> 0.14f + abs(sin(phase + i * 0.35)).toFloat() * 0.18f * env
+                CoreVisualState.LISTENING -> 0.16f + (0.28f + audioLevel * 0.72f) * abs(sin(phase * 1.4 + i * 0.55)).toFloat() * env
+                CoreVisualState.THINKING -> 0.22f + abs(sin(phase * 2.2 + i * 0.7)).toFloat() * 0.62f * env
+                CoreVisualState.SPEAKING -> 0.20f + (0.35f + audioLevel * 0.65f) * abs(sin(phase * 1.8 + i * 0.6)).toFloat() * env
+            }
+            val barH = (wave * h * 0.92f).coerceAtLeast(2.5f)
+            val frac = i / (barCount - 1f)
+            val col = when (visualState) {
+                CoreVisualState.OFFLINE -> NovexOfflineRed.copy(alpha = 0.42f)
+                CoreVisualState.THINKING -> lerp(palette.secondary, NovexPurpleBright, frac)
+                else -> lerp(palette.primary, palette.secondary, frac)
+            }
+            val x = i * slot + (slot - barW) / 2f
+            drawRoundRect(
+                color = col.copy(alpha = if (visualState == CoreVisualState.OFFLINE) 0.4f else 0.88f),
+                topLeft = Offset(x, cy - barH / 2f),
+                size = Size(barW, barH),
+                cornerRadius = CornerRadius(barW / 2f, barW / 2f)
             )
         }
     }
@@ -725,36 +1006,13 @@ private fun TelemetryGauge(
 private fun QuickChip(label: String, palette: HudPalette, onClick: () -> Unit) {
     Box(
         modifier = Modifier
+            .minimumInteractiveComponentSize()
             .clip(RoundedCornerShape(999.dp))
             .background(palette.primary.copy(alpha = 0.12f))
-            .border(1.dp, palette.primary.copy(alpha = 0.34f), RoundedCornerShape(999.dp))
+            .border(1.dp, palette.primary.copy(alpha = 0.38f), RoundedCornerShape(999.dp))
             .clickable(onClick = onClick)
-            .padding(horizontal = 10.dp, vertical = 6.dp)
+            .padding(horizontal = 10.dp, vertical = 5.dp)
     ) {
-        Text(label, color = palette.bright, fontFamily = JetBrainsMonoFontFamily, fontSize = 10.sp)
-    }
-}
-
-@Composable
-private fun VoiceBarsMini(active: Boolean, audioLevel: Float, palette: HudPalette) {
-    Row(
-        horizontalArrangement = Arrangement.spacedBy(2.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        modifier = Modifier.height(14.dp)
-    ) {
-        val heights = if (active) {
-            listOf(6, 12, 8, 13, 7).map { (it * (0.45f + audioLevel.coerceIn(0f, 1f) * 0.55f)).dp }
-        } else {
-            listOf(4.dp, 4.dp, 4.dp, 4.dp, 4.dp)
-        }
-        heights.forEach { h ->
-            Box(
-                modifier = Modifier
-                    .width(2.5.dp)
-                    .height(h)
-                    .clip(RoundedCornerShape(2.dp))
-                    .background(if (active) palette.bright else palette.primary.copy(alpha = 0.65f))
-            )
-        }
+        Text(label, color = palette.bright, fontFamily = JetBrainsMonoFontFamily, fontSize = 9.5.sp)
     }
 }

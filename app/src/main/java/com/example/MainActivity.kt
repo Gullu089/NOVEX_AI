@@ -118,17 +118,16 @@ class MainActivity : ComponentActivity() {
                         }
                         prefs.languageMode = lang
                     },
-                    onSaveVoice = { provider, apiKey, voiceId, model, speed, stability, style, sensitivity ->
+                    onSaveVoice = { deepness, bass, speed, volume, cinematicFx, sensitivity ->
                         val prefs = controller.prefs
-                        prefs.voiceProvider = provider
-                        if (apiKey.isNotBlank()) prefs.elevenLabsApiKey = apiKey.trim()
-                        if (voiceId.isNotBlank()) prefs.elevenLabsVoiceId = voiceId.trim()
-                        if (model.isNotBlank()) prefs.elevenLabsModel = model.trim()
+                        prefs.voiceDeepness = deepness
+                        prefs.voiceBass = bass
                         prefs.speechSpeed = speed
-                        prefs.voiceStability = stability
-                        prefs.voiceStyle = style
+                        prefs.voiceVolume = volume
+                        prefs.cinematicFxEnabled = cinematicFx
                         prefs.voiceSensitivity = sensitivity
                     },
+                    onStopVoice = { controller.stopSpeech() },
                     onTestVoice = { lang -> controller.testVoice(lang) },
                     onAddMemory = { cat, content -> controller.addManualMemory(cat, content) },
                     onDeleteMemory = { id -> controller.deleteMemory(id) },

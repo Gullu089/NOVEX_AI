@@ -6,7 +6,6 @@ import com.example.data.ConversationMessageEntity
 import com.example.data.MemoryEntity
 import com.example.data.MemoryRepository
 import com.example.data.SecurePreferences
-import com.example.network.ElevenLabsClient
 import com.example.network.OpenRouterClient
 import com.example.service.NovexVoiceService
 import com.example.util.AppLauncher
@@ -52,7 +51,8 @@ data class NovexRuntimeState(
     val telemetry: SystemTelemetrySnapshot? = null,
     val weather: WeatherLocationSnapshot = WeatherLocationSnapshot(available = false),
     val memories: List<MemoryEntity> = emptyList(),
-    val messages: List<ConversationMessageEntity> = emptyList()
+    val messages: List<ConversationMessageEntity> = emptyList(),
+    val selectedVoiceSummary: String = "Detecting local voices…"
 )
 
 /**
@@ -65,7 +65,6 @@ class NovexController(
     val prefs: SecurePreferences,
     val memoryRepository: MemoryRepository,
     val openRouterClient: OpenRouterClient,
-    val elevenLabsClient: ElevenLabsClient,
     val appLauncher: AppLauncher,
     val telemetryCollector: SystemTelemetry,
     val weatherClient: LocationWeatherClient
@@ -85,7 +84,6 @@ class NovexController(
     val voiceEngine = NovexVoiceEngine(
         context = appContext,
         prefs = prefs,
-        elevenLabsClient = elevenLabsClient,
         onTranscriptFinal = { spoken -> handleUserInput(spoken, fromVoice = true) },
         onTranscriptPartial = { partial ->
             _stateFlow.update { it.copy(partialTranscript = partial) }
@@ -122,6 +120,9 @@ class NovexController(
         },
         onVoiceError = { message ->
             _stateFlow.update { it.copy(statusDetail = message) }
+        },
+        onVoiceProfileUpdated = { summary ->
+            _stateFlow.update { it.copy(selectedVoiceSummary = summary) }
         }
     )
 
@@ -364,17 +365,15 @@ class NovexController(
         if (_stateFlow.value.codeBlackActive) return
 
         val shouldResumeListening = _stateFlow.value.poweredOn && prefs.autoStartListeningOnPowerOn
-        if (_stateFlow.value.poweredOn || prefs.voiceProvider != "off") {
-            voiceEngine.speak(message, lang, resumeAfter = shouldResumeListening) {
-                if (shouldResumeListening) {
-                    voiceEngine.resumeListeningIfEnabled()
-                } else {
-                    _stateFlow.update {
-                        it.copy(
-                            voiceState = if (it.poweredOn) NovexVoiceState.LISTENING else NovexVoiceState.OFFLINE,
-                            statusDetail = if (it.poweredOn) "Online" else "System Standby"
-                        )
-                    }
+        voiceEngine.speak(message, lang, resumeAfter = shouldResumeListening) {
+            if (shouldResumeListening) {
+                voiceEngine.resumeListeningIfEnabled()
+            } else {
+                _stateFlow.update {
+                    it.copy(
+                        voiceState = if (it.poweredOn) NovexVoiceState.LISTENING else NovexVoiceState.OFFLINE,
+                        statusDetail = if (it.poweredOn) "Online" else "System Standby"
+                    )
                 }
             }
         }
@@ -454,12 +453,29 @@ class NovexController(
         }
     }
 
+    fun stopSpeech() {
+        voiceEngine.stopSpeechOnly()
+        _stateFlow.update { cur ->
+            if (cur.codeBlackActive) {
+                cur
+            } else if (cur.poweredOn) {
+                cur.copy(voiceState = NovexVoiceState.LISTENING, statusDetail = "Speech stopped — Listening…")
+            } else {
+                cur.copy(voiceState = NovexVoiceState.OFFLINE, statusDetail = "Speech stopped")
+            }
+        }
+        val cur = _stateFlow.value
+        if (cur.poweredOn && prefs.autoStartListeningOnPowerOn && !cur.codeBlackActive) {
+            voiceEngine.resumeListeningIfEnabled()
+        }
+    }
+
     fun testVoice(languageCode: String) {
         val lang = if (languageCode == "ne") NovexLanguage.NEPALI else NovexLanguage.ENGLISH
         val sample = if (lang == NovexLanguage.NEPALI) {
-            "नमस्ते, म नोभेक्स हुँ। आवाज परीक्षण सफल भयो।"
+            "नमस्ते। म नोभेक्स हुँ। मेरो आवाज प्रणाली सक्रिय र तयार छ।"
         } else {
-            "NOVEX voice subsystem online and calibrated."
+            "Systems online. NOVEX voice core is active and awaiting your command."
         }
         voiceEngine.speak(sample, lang, resumeAfter = _stateFlow.value.poweredOn && prefs.autoStartListeningOnPowerOn)
     }

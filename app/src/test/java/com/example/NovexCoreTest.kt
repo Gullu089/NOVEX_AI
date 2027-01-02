@@ -1,13 +1,21 @@
 package com.example
 
+import com.example.audio.DoomAudioProcessor
 import com.example.util.CodeBlackTapGuard
 import com.example.util.LanguageAndCommandParser
 import com.example.util.NovexCommand
 import com.example.util.NovexLanguage
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import kotlin.math.PI
+import kotlin.math.sin
 
 class NovexCoreTest {
 
@@ -68,5 +76,49 @@ class NovexCoreTest {
         val fourth = guard.registerCornerTap(7200L)
         assertTrue(fourth.deactivated)
         assertEquals(4, fourth.tapCount)
+    }
+
+    @Test
+    fun doomAudioProcessor_processesValidWavAndHandlesFallbacks() {
+        val sampleRate = 16000
+        val frames = 1600
+        val dataSize = frames * 2
+        val wav = ByteBuffer.allocate(44 + dataSize).order(ByteOrder.LITTLE_ENDIAN)
+        wav.put("RIFF".toByteArray(Charsets.US_ASCII))
+        wav.putInt(36 + dataSize)
+        wav.put("WAVE".toByteArray(Charsets.US_ASCII))
+        wav.put("fmt ".toByteArray(Charsets.US_ASCII))
+        wav.putInt(16)
+        wav.putShort(1) // PCM
+        wav.putShort(1) // mono
+        wav.putInt(sampleRate)
+        wav.putInt(sampleRate * 2)
+        wav.putShort(2) // block align
+        wav.putShort(16) // bits per sample
+        wav.put("data".toByteArray(Charsets.US_ASCII))
+        wav.putInt(dataSize)
+        for (i in 0 until frames) {
+            val s = (sin(2.0 * PI * 180.0 * i / sampleRate) * 14000.0).toInt().toShort()
+            wav.putShort(s)
+        }
+        val raw = wav.array()
+
+        // Processing enabled returns valid same-length WAV with non-zero shaped samples
+        val processed = DoomAudioProcessor.processWavBytes(
+            raw,
+            DoomAudioProcessor.Config(deepness = 80, bass = 75, volume = 90, enabled = true)
+        )
+        assertNotNull(processed)
+        assertEquals(raw.size, processed!!.size)
+        assertEquals('R'.code.toByte(), processed[0])
+        assertFalse(raw.contentEquals(processed))
+
+        // Disabled returns exact same array untouched
+        val bypass = DoomAudioProcessor.processWavBytes(raw, DoomAudioProcessor.Config(enabled = false))
+        assertSame(raw, bypass)
+
+        // Invalid / truncated bytes gracefully return null
+        assertNull(DoomAudioProcessor.processWavBytes(ByteArray(10), DoomAudioProcessor.Config(enabled = true)))
+        assertNull(DoomAudioProcessor.processWavBytes("NOT_A_WAV_FILE_HEADER_LONG_ENOUGH_0000000000000".toByteArray(), DoomAudioProcessor.Config(enabled = true)))
     }
 }

@@ -73,7 +73,8 @@ fun NovexSettingsConsole(
     palette: HudPalette,
     onClose: () -> Unit,
     onSaveBrain: (apiKey: String, model: String, endpoint: String, lang: String) -> Unit,
-    onSaveVoice: (provider: String, apiKey: String, voiceId: String, model: String, speed: Float, stability: Float, style: Float, sensitivity: Int) -> Unit,
+    onSaveVoice: (deepness: Int, bass: Int, speed: Float, volume: Int, cinematicFx: Boolean, sensitivity: Int) -> Unit,
+    onStopVoice: () -> Unit,
     onTestVoice: (lang: String) -> Unit,
     onAddMemory: (category: String, content: String) -> Unit,
     onDeleteMemory: (id: Long) -> Unit,
@@ -94,14 +95,12 @@ fun NovexSettingsConsole(
     var orEndpoint by remember { mutableStateOf(prefs.openRouterEndpoint) }
     var langMode by remember { mutableStateOf(prefs.languageMode) }
 
-    // Voice fields
-    var voiceProvider by remember { mutableStateOf(prefs.voiceProvider) }
-    var elKey by remember { mutableStateOf("") }
-    var elVoiceId by remember { mutableStateOf(prefs.elevenLabsVoiceId) }
-    var elModel by remember { mutableStateOf(prefs.elevenLabsModel) }
+    // DOOM Cinematic Voice fields (zero paid APIs)
+    var deepness by remember { mutableIntStateOf(prefs.voiceDeepness) }
+    var bass by remember { mutableIntStateOf(prefs.voiceBass) }
     var speed by remember { mutableFloatStateOf(prefs.speechSpeed) }
-    var stability by remember { mutableFloatStateOf(prefs.voiceStability) }
-    var style by remember { mutableFloatStateOf(prefs.voiceStyle) }
+    var volume by remember { mutableIntStateOf(prefs.voiceVolume) }
+    var cinematicFx by remember { mutableStateOf(prefs.cinematicFxEnabled) }
     var sensitivity by remember { mutableIntStateOf(prefs.voiceSensitivity) }
 
     // Memory / System / Security fields
@@ -123,14 +122,14 @@ fun NovexSettingsConsole(
         focusedLabelColor = palette.bright,
         unfocusedLabelColor = palette.dim,
         cursorColor = palette.bright,
-        focusedContainerColor = Color(0x14FF9500),
-        unfocusedContainerColor = Color(0x0DFF9500)
+        focusedContainerColor = palette.primary.copy(alpha = 0.08f),
+        unfocusedContainerColor = palette.primary.copy(alpha = 0.04f)
     )
 
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color(0xEE030201))
+            .background(Color(0xEE02040A))
             .windowInsetsPadding(WindowInsets.safeDrawing)
             .padding(12.dp),
         contentAlignment = Alignment.Center
@@ -139,7 +138,7 @@ fun NovexSettingsConsole(
             modifier = Modifier
                 .fillMaxSize()
                 .clip(RoundedCornerShape(14.dp))
-                .background(Color(0xFF0C0702))
+                .background(Color(0xFF060B17))
                 .border(1.dp, palette.primary.copy(alpha = 0.45f), RoundedCornerShape(14.dp))
         ) {
             // Header
@@ -179,8 +178,8 @@ fun NovexSettingsConsole(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(Color(0x11FF9500))
-                    .border(1.dp, palette.primary.copy(alpha = 0.18f))
+                    .background(palette.primary.copy(alpha = 0.06f))
+                    .border(1.dp, palette.primary.copy(alpha = 0.2f))
             ) {
                 SettingsTab.entries.forEach { tab ->
                     val selected = tab == activeTab
@@ -235,7 +234,7 @@ fun NovexSettingsConsole(
                                         modifier = Modifier
                                             .weight(1f)
                                             .clip(RoundedCornerShape(8.dp))
-                                            .background(if (selected) palette.primary.copy(alpha = 0.25f) else Color(0x0EFF9500))
+                                            .background(if (selected) palette.primary.copy(alpha = 0.24f) else palette.primary.copy(alpha = 0.05f))
                                             .border(1.dp, if (selected) palette.bright else palette.primary.copy(alpha = 0.28f), RoundedCornerShape(8.dp))
                                             .clickable { orModel = id }
                                             .padding(horizontal = 10.dp, vertical = 9.dp)
@@ -285,63 +284,119 @@ fun NovexSettingsConsole(
                     }
 
                     SettingsTab.VOICE -> {
-                        val maskedEl = prefs.maskKey(prefs.elevenLabsApiKey)
-                        Text("VOICE PROVIDER", color = palette.dim, fontFamily = JetBrainsMonoFontFamily, fontSize = 9.5.sp)
-                        OptionChipRow(
-                            options = listOf("auto" to "Auto", "elevenlabs" to "ElevenLabs", "android_tts" to "Android TTS"),
-                            selected = voiceProvider,
-                            palette = palette,
-                            onSelect = { voiceProvider = it }
-                        )
-                        OutlinedTextField(
-                            value = elKey,
-                            onValueChange = { elKey = it },
-                            label = { Text(if (maskedEl.isNotEmpty()) "ElevenLabs Key (Saved: $maskedEl)" else "ElevenLabs API Key") },
-                            visualTransformation = PasswordVisualTransformation(),
-                            singleLine = true,
-                            colors = fieldColors,
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                        OutlinedTextField(
-                            value = elVoiceId,
-                            onValueChange = { elVoiceId = it },
-                            label = { Text("Voice ID") },
-                            singleLine = true,
-                            colors = fieldColors,
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                        OptionChipRow(
-                            options = listOf(
-                                "eleven_multilingual_v2" to "Multi v2",
-                                "eleven_turbo_v2_5" to "Turbo 2.5",
-                                "eleven_flash_v2_5" to "Flash 2.5"
-                            ),
-                            selected = elModel,
-                            palette = palette,
-                            onSelect = { elModel = it }
-                        )
-                        LabeledSlider("SPEECH SPEED", String.format(Locale.US, "%.2fx", speed), speed, 0.6f..1.5f, palette) { speed = it }
-                        LabeledSlider("VOICE STABILITY", String.format(Locale.US, "%.2f", stability), stability, 0f..1f, palette) { stability = it }
-                        LabeledSlider("VOICE STYLE", String.format(Locale.US, "%.2f", style), style, 0f..1f, palette) { style = it }
-                        LabeledSlider("MIC SENSITIVITY", sensitivity.toString(), sensitivity.toFloat(), 1f..10f, palette) { sensitivity = it.toInt() }
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(9.dp))
+                                .background(palette.primary.copy(alpha = 0.09f))
+                                .border(1.dp, palette.primary.copy(alpha = 0.34f), RoundedCornerShape(9.dp))
+                                .padding(10.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Text(
+                                text = "DOOM CINEMATIC VOICE CORE",
+                                color = palette.bright,
+                                fontFamily = JetBrainsMonoFontFamily,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 10.sp,
+                                letterSpacing = 1.1.sp
+                            )
+                            Text(
+                                text = state.selectedVoiceSummary,
+                                color = palette.text,
+                                fontFamily = JetBrainsMonoFontFamily,
+                                fontSize = 10.sp
+                            )
+                            Text(
+                                text = "Local device TTS + DSP · No paid API required · English & नेपाली supported. Male-leaning selection is heuristic and not guaranteed.",
+                                color = palette.dim,
+                                fontSize = 10.5.sp
+                            )
+                        }
+
+                        LabeledSlider(
+                            label = "DEEPNESS (PITCH)",
+                            valueText = "$deepness%",
+                            value = deepness.toFloat(),
+                            range = 0f..100f,
+                            palette = palette
+                        ) { deepness = it.toInt() }
+                        LabeledSlider(
+                            label = "BASS (LOW-SHELF EQ)",
+                            valueText = "$bass%",
+                            value = bass.toFloat(),
+                            range = 0f..100f,
+                            palette = palette
+                        ) { bass = it.toInt() }
+                        LabeledSlider(
+                            label = "SPEED",
+                            valueText = String.format(Locale.US, "%.2fx", speed),
+                            value = speed,
+                            range = 0.65f..1.35f,
+                            palette = palette
+                        ) { speed = it }
+                        LabeledSlider(
+                            label = "VOLUME",
+                            valueText = "$volume%",
+                            value = volume.toFloat(),
+                            range = 0f..100f,
+                            palette = palette
+                        ) { volume = it.toInt() }
+
+                        ToggleSettingRow(
+                            title = "Cinematic DSP (EQ / Saturation / Comp / Reverb)",
+                            checked = cinematicFx,
+                            palette = palette
+                        ) { cinematicFx = it }
+
+                        LabeledSlider(
+                            label = "MIC SENSITIVITY",
+                            valueText = sensitivity.toString(),
+                            value = sensitivity.toFloat(),
+                            range = 1f..10f,
+                            palette = palette
+                        ) { sensitivity = it.toInt() }
 
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             Button(
                                 onClick = {
-                                    onSaveVoice(voiceProvider, elKey, elVoiceId, elModel, speed, stability, style, sensitivity)
-                                    elKey = ""
-                                    onToast("Voice config saved securely.")
+                                    onSaveVoice(deepness, bass, speed, volume, cinematicFx, sensitivity)
+                                    onToast("DOOM voice profile saved.")
                                 },
                                 colors = ButtonDefaults.buttonColors(containerColor = palette.primary, contentColor = Color(0xFF140900)),
-                                modifier = Modifier.weight(1f).height(48.dp)
+                                modifier = Modifier.weight(1f).height(48.dp).testTag("voice_save_button")
                             ) {
                                 Text("SAVE VOICE", fontFamily = JetBrainsMonoFontFamily, fontWeight = FontWeight.Bold, fontSize = 11.sp)
                             }
                             OutlinedButton(
-                                onClick = { onTestVoice(if (langMode == "ne") "ne" else "en") },
-                                modifier = Modifier.weight(1f).height(48.dp)
+                                onClick = {
+                                    onStopVoice()
+                                    onToast("Speech stopped.")
+                                },
+                                modifier = Modifier.weight(1f).height(48.dp).testTag("voice_stop_button")
                             ) {
-                                Text("TEST VOICE", color = palette.bright, fontFamily = JetBrainsMonoFontFamily, fontSize = 11.sp)
+                                Text("STOP SPEECH", color = Color(0xFFFF9C9C), fontFamily = JetBrainsMonoFontFamily, fontSize = 11.sp)
+                            }
+                        }
+
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OutlinedButton(
+                                onClick = {
+                                    onSaveVoice(deepness, bass, speed, volume, cinematicFx, sensitivity)
+                                    onTestVoice("en")
+                                },
+                                modifier = Modifier.weight(1f).height(48.dp).testTag("voice_test_en_button")
+                            ) {
+                                Text("TEST EN", color = palette.bright, fontFamily = JetBrainsMonoFontFamily, fontSize = 11.sp)
+                            }
+                            OutlinedButton(
+                                onClick = {
+                                    onSaveVoice(deepness, bass, speed, volume, cinematicFx, sensitivity)
+                                    onTestVoice("ne")
+                                },
+                                modifier = Modifier.weight(1f).height(48.dp).testTag("voice_test_ne_button")
+                            ) {
+                                Text("TEST नेपाली", color = palette.bright, fontFamily = JetBrainsMonoFontFamily, fontSize = 11.sp)
                             }
                         }
                     }
@@ -398,7 +453,7 @@ fun NovexSettingsConsole(
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .clip(RoundedCornerShape(8.dp))
-                                        .background(Color(0x10FF9500))
+                                        .background(palette.primary.copy(alpha = 0.06f))
                                         .border(1.dp, palette.primary.copy(alpha = 0.24f), RoundedCornerShape(8.dp))
                                         .padding(horizontal = 10.dp, vertical = 8.dp),
                                     verticalAlignment = Alignment.CenterVertically
@@ -456,7 +511,7 @@ fun NovexSettingsConsole(
                                         modifier = Modifier
                                             .weight(1f)
                                             .clip(RoundedCornerShape(8.dp))
-                                            .background(Color(0x0EFF9500))
+                                            .background(palette.primary.copy(alpha = 0.05f))
                                             .border(1.dp, palette.primary.copy(alpha = 0.22f), RoundedCornerShape(8.dp))
                                             .padding(8.dp)
                                     ) {
@@ -513,11 +568,11 @@ fun NovexSettingsConsole(
                         Text("HUD THEME", color = palette.dim, fontFamily = JetBrainsMonoFontFamily, fontSize = 9.5.sp)
                         OptionChipRow(
                             options = listOf(
-                                "amber_classic" to "Amber",
-                                "solar_gold" to "Solar Gold",
-                                "ember_deep" to "Deep Ember"
+                                "cyan_neural" to "Cyan AI",
+                                "purple_pulse" to "Purple Pulse",
+                                "quantum_blue" to "Quantum"
                             ),
-                            selected = hudTheme,
+                            selected = if (hudTheme in setOf("cyan_neural", "purple_pulse", "quantum_blue")) hudTheme else "cyan_neural",
                             palette = palette,
                             onSelect = {
                                 hudTheme = it
@@ -577,7 +632,7 @@ private fun OptionChipRow(
                     .weight(1f)
                     .height(42.dp)
                     .clip(RoundedCornerShape(8.dp))
-                    .background(if (isSelected) palette.primary.copy(alpha = 0.24f) else Color(0x0EFF9500))
+                    .background(if (isSelected) palette.primary.copy(alpha = 0.24f) else palette.primary.copy(alpha = 0.05f))
                     .border(1.dp, if (isSelected) palette.bright else palette.primary.copy(alpha = 0.30f), RoundedCornerShape(8.dp))
                     .clickable { onSelect(value) },
                 contentAlignment = Alignment.Center
@@ -626,7 +681,7 @@ private fun ToggleSettingRow(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(8.dp))
-            .background(Color(0x0DFF9500))
+            .background(palette.primary.copy(alpha = 0.05f))
             .border(1.dp, palette.primary.copy(alpha = 0.24f), RoundedCornerShape(8.dp))
             .padding(horizontal = 12.dp, vertical = 6.dp),
         horizontalArrangement = Arrangement.SpaceBetween,

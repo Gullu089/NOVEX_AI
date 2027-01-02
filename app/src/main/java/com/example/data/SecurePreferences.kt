@@ -72,17 +72,11 @@ class SecurePreferences(context: Context) {
         }.getOrDefault("")
     }
 
-    // Encrypted API keys
+    // Encrypted API keys (OpenRouter AI Brain only — zero paid voice APIs)
     var openRouterApiKey: String
         get() = decrypt(prefs.getString(KEY_OPENROUTER_API_KEY, null))
         set(value) {
             prefs.edit().putString(KEY_OPENROUTER_API_KEY, encrypt(value.trim())).apply()
-        }
-
-    var elevenLabsApiKey: String
-        get() = decrypt(prefs.getString(KEY_ELEVENLABS_API_KEY, null))
-        set(value) {
-            prefs.edit().putString(KEY_ELEVENLABS_API_KEY, encrypt(value.trim())).apply()
         }
 
     // OpenRouter AI Brain settings
@@ -102,43 +96,35 @@ class SecurePreferences(context: Context) {
             prefs.edit().putString(KEY_OPENROUTER_MODEL, trimmed).apply()
         }
 
-    // ElevenLabs Voice settings
-    var elevenLabsVoiceId: String
-        get() = prefs.getString(KEY_ELEVENLABS_VOICE_ID, DEFAULT_ELEVENLABS_VOICE_ID)
-            ?: DEFAULT_ELEVENLABS_VOICE_ID
+    // DOOM-Inspired Cinematic Local Voice Settings (no paid API required)
+    var voiceDeepness: Int
+        get() = prefs.getInt(KEY_VOICE_DEEPNESS, 75).coerceIn(0, 100)
         set(value) {
-            prefs.edit().putString(KEY_ELEVENLABS_VOICE_ID, value.trim()).apply()
+            prefs.edit().putInt(KEY_VOICE_DEEPNESS, value.coerceIn(0, 100)).apply()
         }
 
-    var elevenLabsModel: String
-        get() = prefs.getString(KEY_ELEVENLABS_MODEL, DEFAULT_ELEVENLABS_MODEL)
-            ?: DEFAULT_ELEVENLABS_MODEL
+    var voiceBass: Int
+        get() = prefs.getInt(KEY_VOICE_BASS, 70).coerceIn(0, 100)
         set(value) {
-            prefs.edit().putString(KEY_ELEVENLABS_MODEL, value.trim().ifEmpty { DEFAULT_ELEVENLABS_MODEL }).apply()
-        }
-
-    var voiceProvider: String
-        get() = prefs.getString(KEY_VOICE_PROVIDER, "auto") ?: "auto" // "auto", "elevenlabs", "android_tts"
-        set(value) {
-            prefs.edit().putString(KEY_VOICE_PROVIDER, value).apply()
+            prefs.edit().putInt(KEY_VOICE_BASS, value.coerceIn(0, 100)).apply()
         }
 
     var speechSpeed: Float
-        get() = prefs.getFloat(KEY_SPEECH_SPEED, 1.0f).coerceIn(0.6f, 1.5f)
+        get() = prefs.getFloat(KEY_SPEECH_SPEED, 0.92f).coerceIn(0.65f, 1.35f)
         set(value) {
-            prefs.edit().putFloat(KEY_SPEECH_SPEED, value.coerceIn(0.6f, 1.5f)).apply()
+            prefs.edit().putFloat(KEY_SPEECH_SPEED, value.coerceIn(0.65f, 1.35f)).apply()
         }
 
-    var voiceStability: Float
-        get() = prefs.getFloat(KEY_VOICE_STABILITY, 0.5f).coerceIn(0.0f, 1.0f)
+    var voiceVolume: Int
+        get() = prefs.getInt(KEY_VOICE_VOLUME, 92).coerceIn(0, 100)
         set(value) {
-            prefs.edit().putFloat(KEY_VOICE_STABILITY, value.coerceIn(0.0f, 1.0f)).apply()
+            prefs.edit().putInt(KEY_VOICE_VOLUME, value.coerceIn(0, 100)).apply()
         }
 
-    var voiceStyle: Float
-        get() = prefs.getFloat(KEY_VOICE_STYLE, 0.25f).coerceIn(0.0f, 1.0f)
+    var cinematicFxEnabled: Boolean
+        get() = prefs.getBoolean(KEY_CINEMATIC_FX, true)
         set(value) {
-            prefs.edit().putFloat(KEY_VOICE_STYLE, value.coerceIn(0.0f, 1.0f)).apply()
+            prefs.edit().putBoolean(KEY_CINEMATIC_FX, value).apply()
         }
 
     // Language: "auto", "en", "ne"
@@ -227,19 +213,15 @@ class SecurePreferences(context: Context) {
 
         const val DEFAULT_OPENROUTER_ENDPOINT = "https://openrouter.ai/api/v1/chat/completions"
         const val DEFAULT_OPENROUTER_MODEL = "openai/gpt-4o-mini"
-        const val DEFAULT_ELEVENLABS_VOICE_ID = "21m00Tcm4TlvDq8ikWAM"
-        const val DEFAULT_ELEVENLABS_MODEL = "eleven_multilingual_v2"
 
         private const val KEY_OPENROUTER_API_KEY = "enc_openrouter_api_key"
-        private const val KEY_ELEVENLABS_API_KEY = "enc_elevenlabs_api_key"
         private const val KEY_OPENROUTER_ENDPOINT = "openrouter_endpoint"
         private const val KEY_OPENROUTER_MODEL = "openrouter_model"
-        private const val KEY_ELEVENLABS_VOICE_ID = "elevenlabs_voice_id"
-        private const val KEY_ELEVENLABS_MODEL = "elevenlabs_model"
-        private const val KEY_VOICE_PROVIDER = "voice_provider"
+        private const val KEY_VOICE_DEEPNESS = "voice_deepness"
+        private const val KEY_VOICE_BASS = "voice_bass"
         private const val KEY_SPEECH_SPEED = "speech_speed"
-        private const val KEY_VOICE_STABILITY = "voice_stability"
-        private const val KEY_VOICE_STYLE = "voice_style"
+        private const val KEY_VOICE_VOLUME = "voice_volume"
+        private const val KEY_CINEMATIC_FX = "cinematic_fx_enabled"
         private const val KEY_LANGUAGE_MODE = "language_mode"
         private const val KEY_USER_NAME = "user_name"
         private const val KEY_MEMORY_ENABLED = "memory_enabled"

@@ -5,11 +5,11 @@ import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
 
 private val NovexDarkColorScheme = darkColorScheme(
-    primary = NovexAmber,
+    primary = NovexCyan,
     onPrimary = NovexBlack,
-    secondary = NovexAmberBright,
-    onSecondary = NovexBlack,
-    tertiary = NovexAmberDeep,
+    secondary = NovexPurple,
+    onSecondary = NovexText,
+    tertiary = NovexCyanBright,
     background = NovexBlack,
     onBackground = NovexText,
     surface = NovexSurface,

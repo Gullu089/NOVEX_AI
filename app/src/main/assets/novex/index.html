@@ -4,170 +4,164 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
   <meta http-equiv="Content-Security-Policy" content="default-src 'self' 'unsafe-inline' data: https://tile.openstreetmap.org; img-src 'self' data: https://tile.openstreetmap.org; connect-src 'none'; script-src 'self' 'unsafe-inline';" />
-  <title>NOVEX HUD</title>
+  <title>NOVEX AI</title>
   <link rel="stylesheet" href="styles.css" />
 </head>
-<body data-theme="amber_classic" data-state="OFFLINE">
+<body data-theme="cyan_neural" data-state="OFFLINE">
 
-  <!-- Background Holographic Grid & Scanlines -->
+  <!-- Background Holographic Grid & Atmospheric Glow -->
   <div class="hud-bg-grid" aria-hidden="true"></div>
   <div class="hud-scanline" aria-hidden="true"></div>
   <div class="hud-vignette" aria-hidden="true"></div>
 
-  <!-- Full-Screen Main Interface -->
+  <!-- Full-Screen Main Command Center -->
   <main class="hud-shell" id="mainHud">
 
-    <!-- TOP BAR -->
+    <!-- TOP BAR: NOVEX AI Logo + Status + Battery + Connection -->
     <header class="hud-top">
-      <!-- Top-left: Clock, Date, System Status -->
-      <div class="clock-cluster hud-card-min">
-        <div class="status-dot-row">
-          <span class="pulse-dot" id="coreStatusDot"></span>
-          <span class="micro-label" id="coreStatusLabel">STANDBY</span>
+      <div class="brand-cluster">
+        <svg viewBox="0 0 36 36" class="brand-hex" aria-hidden="true">
+          <polygon points="18,3 31,10.5 31,25.5 18,33 5,25.5 5,10.5" fill="rgba(0,240,255,0.12)" stroke="url(#hexGrad)" stroke-width="2.2" />
+          <circle cx="18" cy="18" r="5" fill="#00f0ff" id="logoCoreDot" />
+          <circle cx="18" cy="18" r="2.2" fill="#ffffff" />
+          <defs>
+            <linearGradient id="hexGrad" x1="0" y1="0" x2="1" y2="1">
+              <stop offset="0%" stop-color="#00f0ff" />
+              <stop offset="100%" stop-color="#a855f7" />
+            </linearGradient>
+          </defs>
+        </svg>
+        <div class="brand-text">
+          <div class="brand-name">NOVEX AI</div>
+          <div class="status-dot-row">
+            <span class="pulse-dot" id="coreStatusDot"></span>
+            <span class="micro-label" id="coreStatusLabel">DISCONNECTED</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="top-status-chips">
+        <span class="status-chip chip-batt" id="topBattChip">BATT --%</span>
+        <span class="status-chip chip-net" id="netChip">OFF</span>
+      </div>
+    </header>
+
+    <!-- TOP QUICK ACTIONS BAR -->
+    <nav class="top-actions-bar" aria-label="NOVEX Controls">
+      <button class="action-pill" id="btnBrain" type="button">AI BRAIN</button>
+      <button class="action-pill" id="btnVoice" type="button">VOICE</button>
+      <button class="action-pill" id="btnSysInfo" type="button">SYSTEM</button>
+      <button class="action-pill" id="btnSettings" type="button">CONFIG</button>
+    </nav>
+
+    <!-- FLOATING LEFT & RIGHT HUD PANELS (Metrics Charts + Live Clock/Weather) -->
+    <section class="hud-widgets">
+      <!-- Left Floating Panel: Live Metrics & Sparkline Charts -->
+      <div class="hud-panel">
+        <div class="panel-header">
+          <span class="panel-tag">SYS // METRICS</span>
+          <span class="panel-val-accent" id="tempVal">--°C</span>
+        </div>
+        <div class="spark-row">
+          <span class="spark-lbl cyan">CPU</span>
+          <canvas id="cpuSpark" class="spark-canvas" width="90" height="18"></canvas>
+          <span class="spark-num" id="cpuVal">--%</span>
+        </div>
+        <div class="spark-row">
+          <span class="spark-lbl purple">RAM</span>
+          <canvas id="ramSpark" class="spark-canvas" width="90" height="18"></canvas>
+          <span class="spark-num" id="ramVal">--%</span>
+        </div>
+        <div class="panel-meta-row">
+          <span id="coreModeLabel">CORE: IDLE</span>
+          <span id="ramUsedLabel">0 MB</span>
+        </div>
+      </div>
+
+      <!-- Right Floating Panel: Live Clock, AI Processing & Weather -->
+      <div class="hud-panel hud-panel-purple" id="weatherPanel">
+        <div class="panel-header">
           <span class="lang-chip" id="langBadge">EN / AUTO</span>
+          <button class="mini-action-btn" id="btnRefreshWeather" type="button" aria-label="Refresh weather">↻</button>
         </div>
         <div class="digital-clock" id="clockDisplay">00:00:00</div>
         <div class="date-label" id="dateDisplay">INITIALIZING…</div>
-      </div>
-
-      <!-- Top-right: 4 Required Quick-Access HUD Buttons (48x48 min touch targets) -->
-      <nav class="top-actions" aria-label="NOVEX Controls">
-        <button class="hud-icon-btn" id="btnBrain" type="button" aria-label="AI Brain and Models" title="AI Brain">
-          <svg viewBox="0 0 24 24" class="icon-svg">
-            <path d="M9.5 3a3.5 3.5 0 0 0-3.3 2.35A3 3 0 0 0 4 8.25c0 1.07.56 2 1.4 2.53A3.5 3.5 0 0 0 7 17.5h1.5V20a1 1 0 0 0 2 0v-2.5h3V20a1 1 0 0 0 2 0v-2.5H17a3.5 3.5 0 0 0 1.6-6.72c.84-.53 1.4-1.46 1.4-2.53a3 3 0 0 0-2.2-2.9A3.5 3.5 0 0 0 14.5 3c-.94 0-1.8.37-2.5.98A3.5 3.5 0 0 0 9.5 3Zm1 4v8h-1V7h1Zm4 0v8h-1V7h1Z"/>
-          </svg>
-        </button>
-        <button class="hud-icon-btn" id="btnVoice" type="button" aria-label="Voice Configuration" title="Voice">
-          <svg viewBox="0 0 24 24" class="icon-svg">
-            <path d="M12 14a3 3 0 0 0 3-3V6a3 3 0 1 0-6 0v5a3 3 0 0 0 3 3Zm5-3a1 1 0 1 1 2 0 7 7 0 0 1-6 6.92V20h3a1 1 0 1 1 0 2H8a1 1 0 1 1 0-2h3v-2.08A7 7 0 0 1 5 11a1 1 0 1 1 2 0 5 5 0 0 0 10 0Z"/>
-          </svg>
-        </button>
-        <button class="hud-icon-btn" id="btnSysInfo" type="button" aria-label="System Information" title="System Info">
-          <svg viewBox="0 0 24 24" class="icon-svg">
-            <path d="M7 2a1 1 0 0 1 1 1v1h2V3a1 1 0 1 1 2 0v1h2V3a1 1 0 1 1 2 0v1h1a3 3 0 0 1 3 3v1h1a1 1 0 1 1 0 2h-1v2h1a1 1 0 1 1 0 2h-1v2h1a1 1 0 1 1 0 2h-1v1a3 3 0 0 1-3 3h-1v1a1 1 0 1 1-2 0v-1h-2v1a1 1 0 1 1-2 0v-1H8v1a1 1 0 1 1-2 0v-1H5a3 3 0 0 1-3-3v-1H1a1 1 0 1 1 0-2h1v-2H1a1 1 0 1 1 0-2h1V8H1a1 1 0 1 1 0-2h1V5a3 3 0 0 1 3-3h1V3a1 1 0 0 1 1-1Zm1 6v8h8V8H8Zm2 2h4v4h-4v-4Z"/>
-          </svg>
-        </button>
-        <button class="hud-icon-btn" id="btnSettings" type="button" aria-label="Settings" title="Settings">
-          <svg viewBox="0 0 24 24" class="icon-svg">
-            <path d="M12 8.5a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7ZM19.4 13a7.9 7.9 0 0 0 0-2l2.1-1.6-2-3.5-2.5 1a8 8 0 0 0-1.7-1L15 3.3h-6L8.7 5.9a8 8 0 0 0-1.7 1l-2.5-1-2 3.5L4.6 11a7.9 7.9 0 0 0 0 2l-2.1 1.6 2 3.5 2.5-1a8 8 0 0 0 1.7 1l.3 2.6h6l.3-2.6a8 8 0 0 0 1.7-1l2.5 1 2-3.5L19.4 13Z"/>
-          </svg>
-        </button>
-      </nav>
-    </header>
-
-    <!-- SECONDARY TELEMETRY ROW: Weather + Mini Tactical Map + Live Device Gauges -->
-    <section class="hud-widgets">
-      <!-- Weather & Location Module -->
-      <div class="hud-panel weather-panel" id="weatherPanel">
-        <div class="panel-header">
-          <span class="panel-tag">ENV // GPS</span>
-          <button class="mini-action-btn" id="btnRefreshWeather" type="button" aria-label="Refresh weather">↻</button>
-        </div>
-        <div class="weather-main-row">
-          <div class="weather-icon" id="weatherIcon" aria-hidden="true">◎</div>
-          <div class="weather-temp-wrap">
-            <div class="weather-temp" id="weatherTemp">--°C</div>
-            <div class="weather-cond" id="weatherCondition">TAP TO LOCATE</div>
-          </div>
-        </div>
-        <div class="weather-loc" id="weatherLocation">GPS Offline</div>
-        <div class="weather-meta-row">
-          <span id="weatherHumidity">HUM --%</span>
-          <span id="weatherWind">WND -- km/h</span>
-        </div>
-      </div>
-
-      <!-- Small Interactive Tactical Map -->
-      <div class="hud-panel map-panel" id="mapPanel">
-        <div class="panel-header">
-          <span class="panel-tag">SAT // MAP</span>
-          <div class="map-ctrl-group">
-            <button class="mini-action-btn" id="btnMapZoomIn" type="button" aria-label="Zoom in map">+</button>
-            <button class="mini-action-btn" id="btnMapZoomOut" type="button" aria-label="Zoom out map">−</button>
-          </div>
-        </div>
-        <div class="map-viewport" id="mapViewport" role="button" tabindex="0" aria-label="Open current location in Google Maps">
-          <div class="map-tile-layer" id="mapTileLayer"></div>
-          <div class="map-radar-grid"></div>
-          <div class="map-reticle"></div>
-          <div class="map-coords" id="mapCoords">0.00, 0.00</div>
+        <div class="weather-inline">
+          <span id="weatherIcon" aria-hidden="true">◎</span>
+          <span id="weatherTemp">--°C</span>
+          <span class="weather-loc-inline" id="weatherLocation">GPS Offline</span>
         </div>
       </div>
     </section>
 
-    <!-- REAL ANDROID HARDWARE TELEMETRY STRIP -->
-    <section class="telemetry-strip" aria-label="System Telemetry">
-      <div class="gauge-item">
-        <div class="gauge-label-row">
-          <span>CPU</span>
-          <span id="cpuVal">--%</span>
-        </div>
-        <div class="gauge-track"><div class="gauge-fill" id="cpuBar"></div></div>
-      </div>
-      <div class="gauge-item">
-        <div class="gauge-label-row">
-          <span>RAM</span>
-          <span id="ramVal">--%</span>
-        </div>
-        <div class="gauge-track"><div class="gauge-fill" id="ramBar"></div></div>
-      </div>
-      <div class="gauge-item">
-        <div class="gauge-label-row">
-          <span id="battLabel">BATT</span>
-          <span id="battVal">--%</span>
-        </div>
-        <div class="gauge-track"><div class="gauge-fill" id="battBar"></div></div>
-      </div>
-    </section>
-
-    <!-- CENTRAL HOLOGRAPHIC ARC REACTOR -->
-    <section class="reactor-stage">
+    <!-- CENTRAL 3D HOLOGRAPHIC ENERGY SPHERE -->
+    <section class="reactor-stage" id="holoStage">
       <canvas id="reactorCanvas"></canvas>
       <div class="reactor-center-badge" id="reactorBadge">
         <div class="reactor-title">NOVEX</div>
-        <div class="reactor-sub" id="reactorSub">NEURAL CORE</div>
+        <div class="reactor-sub" id="reactorSub">DISCONNECTED</div>
       </div>
       <div class="partial-caption" id="partialCaption" aria-live="polite"></div>
       <div class="model-pill" id="activeModelPill">gpt-4o-mini</div>
     </section>
 
-    <!-- COLLAPSIBLE CONVERSATION TRANSCRIPT -->
+    <!-- ANIMATED AUDIO WAVEFORM -->
+    <section class="waveform-strip" aria-label="Audio waveform">
+      <canvas id="waveformCanvas" width="320" height="32"></canvas>
+    </section>
+
+    <!-- COLLAPSIBLE COMM LOG + MINI MAP + APP AUTOMATION -->
     <section class="transcript-drawer" id="transcriptDrawer">
       <button class="drawer-handle" id="btnToggleTranscript" type="button" aria-expanded="false">
         <span class="drawer-title">COMM LOG</span>
-        <span class="drawer-preview" id="latestMsgPreview">Press POWER ON to initialize NOVEX.</span>
+        <span class="drawer-preview" id="latestMsgPreview">Tap microphone to activate NOVEX.</span>
         <span class="drawer-chevron" id="drawerChevron">▲</span>
       </button>
       <div class="transcript-body" id="transcriptBody">
         <div class="messages-list" id="messagesList"></div>
-        <div class="quick-chips-row">
-          <button class="quick-chip" type="button" data-cmd="Open YouTube">YouTube</button>
-          <button class="quick-chip" type="button" data-cmd="Open Chrome">Chrome</button>
-          <button class="quick-chip" type="button" data-cmd="Open Camera">Camera</button>
-          <button class="quick-chip" type="button" data-cmd="Open Google Maps">Maps</button>
-          <button class="quick-chip" type="button" data-cmd="Open Settings">Settings</button>
-          <button class="quick-chip chip-danger" type="button" data-action="codeblack">Code Black</button>
+        <div class="mini-map-inline">
+          <div class="map-viewport" id="mapViewport" role="button" tabindex="0" aria-label="Open current location in Google Maps">
+            <div class="map-tile-layer" id="mapTileLayer"></div>
+            <div class="map-radar-grid"></div>
+            <div class="map-reticle"></div>
+            <div class="map-coords" id="mapCoords">TAP FOR GPS</div>
+          </div>
+          <div class="map-zoom-col">
+            <button class="mini-action-btn" id="btnMapZoomIn" type="button" aria-label="Zoom in map">+</button>
+            <button class="mini-action-btn" id="btnMapZoomOut" type="button" aria-label="Zoom out map">−</button>
+          </div>
         </div>
+      </div>
+      <div class="quick-chips-row">
+        <button class="quick-chip" type="button" data-cmd="Open YouTube">YouTube</button>
+        <button class="quick-chip" type="button" data-cmd="Open Chrome">Chrome</button>
+        <button class="quick-chip" type="button" data-cmd="Open Camera">Camera</button>
+        <button class="quick-chip" type="button" data-cmd="Open Google Maps">Maps</button>
+        <button class="quick-chip" type="button" data-cmd="Open Settings">Settings</button>
+        <button class="quick-chip chip-danger" type="button" data-action="codeblack">Code Black</button>
       </div>
     </section>
 
-    <!-- BOTTOM COMMAND DECK -->
+    <!-- BOTTOM COMMAND DECK: Microphone + Text Input + Send -->
     <footer class="command-deck">
       <div class="voice-status-bar">
-        <div class="voice-bars" id="voiceBars" aria-hidden="true">
-          <span></span><span></span><span></span><span></span><span></span>
-        </div>
-        <span class="voice-status-text" id="voiceStatusText">System Standby — Ready</span>
-        <span class="net-chip" id="netChip">NET</span>
+        <span class="voice-status-text" id="voiceStatusText">System Standby — Disconnected</span>
+        <button class="stop-inline-btn" id="btnStopInline" type="button" hidden>STOP</button>
       </div>
 
       <div class="bottom-controls-row">
+        <button class="power-btn" id="btnPower" type="button" aria-label="Toggle NOVEX Microphone and Voice Assistant">
+          <svg viewBox="0 0 24 24" class="power-svg">
+            <path d="M12 14a3 3 0 0 0 3-3V6a3 3 0 1 0-6 0v5a3 3 0 0 0 3 3Zm5-3a1 1 0 1 1 2 0 7 7 0 0 1-6 6.92V20h3a1 1 0 1 1 0 2H8a1 1 0 1 1 0-2h3v-2.08A7 7 0 0 1 5 11a1 1 0 1 1 2 0 5 5 0 0 0 10 0Z"/>
+          </svg>
+        </button>
+
         <form class="chat-form" id="chatForm">
           <input
             type="text"
             id="chatInput"
             class="chat-input"
-            placeholder="Command NOVEX (EN / नेपाली)…"
+            placeholder="Ask NOVEX (EN / नेपाली)…"
             autocomplete="off"
             aria-label="Message or command NOVEX"
           />
@@ -177,15 +171,6 @@
             </svg>
           </button>
         </form>
-
-        <!-- Large Power ON/OFF Arc Button -->
-        <button class="power-btn" id="btnPower" type="button" aria-label="Toggle NOVEX Power">
-          <span class="power-ring"></span>
-          <svg viewBox="0 0 24 24" class="power-svg">
-            <path d="M12 2a1 1 0 0 1 1 1v8a1 1 0 1 1-2 0V3a1 1 0 0 1 1-1Zm5.66 3.34a1 1 0 0 1 1.41 0 9 9 0 1 1-14.14 0 1 1 0 0 1 1.41 1.41 7 7 0 1 0 11.32 0 1 1 0 0 1 0-1.41Z"/>
-          </svg>
-          <span class="power-label" id="powerLabel">ON</span>
-        </button>
       </div>
     </footer>
 
@@ -247,43 +232,32 @@
           <button class="hud-primary-btn" id="btnSaveBrain" type="button">SAVE AI BRAIN CONFIG</button>
         </div>
 
-        <!-- TAB: VOICE -->
+        <!-- TAB: VOICE (DOOM Cinematic SpeechSynthesis + Web Audio DSP) -->
         <div class="tab-pane" id="pane-voice">
-          <div class="field-group">
-            <label for="selectVoiceProvider">VOICE ENGINE</label>
-            <select id="selectVoiceProvider" class="hud-input">
-              <option value="auto">Auto (ElevenLabs → Android TTS)</option>
-              <option value="elevenlabs">ElevenLabs API</option>
-              <option value="android_tts">Android Native TTS</option>
-            </select>
-          </div>
-          <div class="field-group">
-            <label for="inputElevenKey">ELEVENLABS API KEY <span class="key-status" id="elKeyStatus">NOT SET</span></label>
-            <input type="password" id="inputElevenKey" class="hud-input" placeholder="Paste ElevenLabs key (encrypted in Keystore)" autocomplete="off" />
-          </div>
-          <div class="field-group">
-            <label for="inputElevenVoiceId">VOICE ID</label>
-            <input type="text" id="inputElevenVoiceId" class="hud-input" placeholder="21m00Tcm4TlvDq8ikWAM" />
-          </div>
-          <div class="field-group">
-            <label for="selectElevenModel">ELEVENLABS MODEL</label>
-            <select id="selectElevenModel" class="hud-input">
-              <option value="eleven_multilingual_v2">Multilingual v2 (EN / NE)</option>
-              <option value="eleven_turbo_v2_5">Turbo v2.5 (Low Latency)</option>
-              <option value="eleven_flash_v2_5">Flash v2.5</option>
-            </select>
+          <div class="info-box info-box-holo">
+            <strong>DOOM CINEMATIC VOICE ENGINE</strong>
+            <p id="voiceSelectedStatus">Detecting available system voices…</p>
+            <p class="micro-label" id="voiceDspStatus">No paid API required · English &amp; नेपाली supported</p>
           </div>
           <div class="slider-row">
-            <label for="rangeSpeed">SPEECH SPEED <span id="valSpeed">1.00x</span></label>
-            <input type="range" id="rangeSpeed" min="0.6" max="1.5" step="0.05" value="1.0" />
+            <label for="rangeDeepness">DEEPNESS (PITCH) <span id="valDeepness">75%</span></label>
+            <input type="range" id="rangeDeepness" min="0" max="100" step="1" value="75" />
           </div>
           <div class="slider-row">
-            <label for="rangeStability">VOICE STABILITY <span id="valStability">0.50</span></label>
-            <input type="range" id="rangeStability" min="0" max="1" step="0.05" value="0.5" />
+            <label for="rangeBass">BASS (LOW-SHELF EQ) <span id="valBass">70%</span></label>
+            <input type="range" id="rangeBass" min="0" max="100" step="1" value="70" />
           </div>
           <div class="slider-row">
-            <label for="rangeStyle">VOICE STYLE <span id="valStyle">0.25</span></label>
-            <input type="range" id="rangeStyle" min="0" max="1" step="0.05" value="0.25" />
+            <label for="rangeSpeed">SPEECH SPEED <span id="valSpeed">0.92x</span></label>
+            <input type="range" id="rangeSpeed" min="0.65" max="1.35" step="0.01" value="0.92" />
+          </div>
+          <div class="slider-row">
+            <label for="rangeVolume">VOLUME <span id="valVolume">92%</span></label>
+            <input type="range" id="rangeVolume" min="0" max="100" step="1" value="92" />
+          </div>
+          <div class="toggle-row">
+            <span>CINEMATIC DSP (EQ / SAT / COMP / REVERB)</span>
+            <input type="checkbox" id="toggleCinematicFx" checked />
           </div>
           <div class="slider-row">
             <label for="rangeSensitivity">MIC SENSITIVITY <span id="valSensitivity">7</span></label>
@@ -291,7 +265,11 @@
           </div>
           <div class="btn-pair">
             <button class="hud-primary-btn" id="btnSaveVoice" type="button">SAVE VOICE</button>
-            <button class="hud-secondary-btn" id="btnTestVoice" type="button">TEST VOICE</button>
+            <button class="hud-danger-btn" id="btnStopVoice" type="button">STOP SPEECH</button>
+          </div>
+          <div class="btn-pair">
+            <button class="hud-secondary-btn" id="btnTestVoice" type="button">TEST ENGLISH</button>
+            <button class="hud-secondary-btn" id="btnTestVoiceNe" type="button">TEST नेपाली</button>
           </div>
         </div>
 
@@ -355,9 +333,9 @@
           <div class="field-group">
             <label for="selectTheme">HUD VISUAL THEME</label>
             <select id="selectTheme" class="hud-input">
-              <option value="amber_classic">Amber Classic (JARVIS)</option>
-              <option value="solar_gold">Solar Gold</option>
-              <option value="ember_deep">Deep Ember Orange</option>
+              <option value="cyan_neural">Cyan AI (Neon Holographic)</option>
+              <option value="purple_pulse">Purple Pulse</option>
+              <option value="quantum_blue">Quantum Blue</option>
             </select>
           </div>
           <div class="toggle-row">
@@ -383,14 +361,11 @@
       <div class="cb-ring cb-r2"></div>
       <div class="cb-ring cb-r3"></div>
     </div>
-
-    <!-- EXACT TOP-RIGHT 4-TAP DEACTIVATION ZONE -->
     <button class="cb-exit-corner" id="cbExitCorner" type="button" aria-label="Code Black emergency override zone">
       <div class="cb-tap-dots" id="cbTapDots">
         <span></span><span></span><span></span><span></span>
       </div>
     </button>
-
     <div class="cb-center">
       <svg viewBox="0 0 120 104" class="cb-triangle" aria-hidden="true">
         <polygon points="60,8 112,96 8,96" fill="rgba(255,20,20,0.12)" stroke="#ff2626" stroke-width="5" stroke-linejoin="round"/>
@@ -407,6 +382,8 @@
 
   <div class="hud-toast" id="hudToast" hidden></div>
 
+  <script src="holo-core.js"></script>
+  <script src="doom-voice-engine.js"></script>
   <script src="app.js"></script>
 </body>
 </html>
